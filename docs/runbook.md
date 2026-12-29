@@ -92,8 +92,8 @@ stack (PostgreSQL only) and for the platform stack with MinIO; see
 
 ## Admin read access
 
-`/v1/admin/accounts`, `/v1/admin/accounts/{id}`, `/v1/admin/jobs` and
-`/v1/admin/usage` are read-only and return 403 unless the caller's
+`/v1/admin/accounts`, `/v1/admin/accounts/{id}`, `/v1/admin/jobs`,
+`/v1/admin/usage` and `/v1/admin/audit` are read-only and return 403 unless the caller's
 `accounts.role` is `admin`. The API reads the role from PostgreSQL on every
 request, so a grant or revoke applies to existing access tokens at once.
 There is no API for granting the role. Two people run
@@ -119,13 +119,25 @@ them with `"log":"audit"`. Each line follows
   with `rows_removed`.
 - `admin.read`: operation ID, status, the names of the query parameters,
   the number of items returned, and the target account from the `id` path
-  parameter or the `account_id` filter.
+  parameter or the `account_id` or `target_account_id` filter.
 
 Account events are only written once the caller is identified, so a wrong
 password or missing token writes none. Lines never contain emails, filter
 values, tokens or content. They do contain account UUIDs, including the
 purged account's. Keep them in the log store, which is separate from the
 30-day purge. How long to keep them is an owner decision.
+
+Each line is also stored as one row of the `audit_log` table (migration 015)
+with the same fields and `occurred_at`. Triggers refuse UPDATE, DELETE and
+TRUNCATE, rows have no foreign key to `accounts`, and neither the export nor
+the purge touches them. Admins read them with `GET /v1/admin/audit`
+(`listAdminAuditEvents`), newest first with an opaque cursor, filtered by
+`event`, `outcome`, `actor_id`, `target_account_id`, `request_id`, `since`
+(inclusive) and `until` (exclusive). Each read writes its own `admin.read`
+row. If the insert fails the audited request still succeeds, the stdout line
+is still written, and stderr gets
+`{"log":"audit_write_failed","event":...,"request_id":...}`. Alert on that
+line: the table is then missing entries the log store has.
 
 ## Rollback
 

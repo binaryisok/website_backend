@@ -17,6 +17,7 @@ const routes = {
 	"/v1/admin/accounts/{id}": "getAdminAccount",
 	"/v1/admin/jobs": "listAdminJobs",
 	"/v1/admin/usage": "getAdminUsage",
+	"/v1/admin/audit": "listAdminAuditEvents",
 };
 function validator(path: string, status: number) {
 	const pointer = path.replaceAll("/", "~1");

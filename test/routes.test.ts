@@ -193,6 +193,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		"/v1/admin/accounts/{id}",
 		"/v1/admin/jobs",
 		"/v1/admin/usage",
+		"/v1/admin/audit",
 	];
 	for (const path of admin) {
 		await run("get", path, 401, { id: peerId });

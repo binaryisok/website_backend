@@ -61,6 +61,7 @@ async function* exportData(pool: Pool, id: string) {
 // The audit line is written once the stream ends: "succeeded" after the last
 // byte, "failed" when the query fails or the client disconnects first.
 async function* audited(
+	pool: Pool,
 	request: FastifyRequest,
 	source: AsyncIterable<string>,
 ) {
@@ -69,7 +70,7 @@ async function* audited(
 		yield* source;
 		outcome = "succeeded";
 	} finally {
-		auditSelf(request, "account.export", outcome);
+		await auditSelf(pool, request, "account.export", outcome);
 	}
 }
 
@@ -93,7 +94,7 @@ export function accounts(
 ) {
 	const security = [{ bearerAuth: [] }];
 	function download(request: FastifyRequest, reply: FastifyReply, id: string) {
-		const body = audited(request, exportData(pool, id));
+		const body = audited(pool, request, exportData(pool, id));
 		return reply
 			.header("Cache-Control", "no-store")
 			.header("Content-Disposition", 'attachment; filename="account.json"')
@@ -115,7 +116,7 @@ export function accounts(
 		async (request: PasswordRequest, reply) => {
 			const user = await checkPassword(request);
 			if (!user.restore_until) {
-				auditSelf(request, "account.export", "rejected");
+				await auditSelf(pool, request, "account.export", "rejected");
 				throw fault(409, "CONFLICT", "Use the signed-in export");
 			}
 			return download(request, reply, user.id);
@@ -140,7 +141,8 @@ export function accounts(
 ) INSERT INTO notification_outbox(event,account_id) SELECT 'account.restored',id FROM restored`,
 				[user.id],
 			);
-			auditSelf(
+			await auditSelf(
+				pool,
 				request,
 				"account.restored",
 				restored.rowCount ? "succeeded" : "rejected",
@@ -178,7 +180,8 @@ export function accounts(
 					sessions_revoked: revoked.rowCount ?? 0,
 				};
 			});
-			auditSelf(
+			await auditSelf(
+				pool,
 				request,
 				"account.deletion_requested",
 				changes.scheduled ? "succeeded" : "unchanged",

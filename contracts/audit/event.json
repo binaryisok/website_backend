@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "audit-event.v1",
   "title": "Audit log line",
-  "description": "One JSON object per line on the backend's stdout, next to request logs and told apart by log = \"audit\". Written by src/audit.ts for account export, account deletion and restore, the 30-day purge and every admin read. Lines carry UUIDs, route templates and query parameter names only, never emails, filter values, tokens, passwords or content.",
+  "description": "One JSON object per line on the backend's stdout, next to request logs and told apart by log = \"audit\". Written by src/audit.ts for account export, account deletion and restore, the 30-day purge and every admin read. Each line is also stored as one row of the append-only audit_log table and served by GET /v1/admin/audit with the same fields plus an id. Lines carry UUIDs, route templates and query parameter names only, never emails, filter values, tokens, passwords or content.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -81,7 +81,8 @@
                   "listAdminAccounts",
                   "getAdminAccount",
                   "listAdminJobs",
-                  "getAdminUsage"
+                  "getAdminUsage",
+                  "listAdminAuditEvents"
                 ]
               },
               "status": { "type": "integer" },
@@ -93,7 +94,7 @@
               "items": {
                 "type": ["integer", "null"],
                 "minimum": 0,
-                "description": "Accounts, jobs or usage days returned. Null unless the read succeeded."
+                "description": "Accounts, jobs, usage days or audit entries returned. Null unless the read succeeded."
               }
             }
           }

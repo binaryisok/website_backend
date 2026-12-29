@@ -38,7 +38,7 @@ export async function purgeAccount(
 	});
 	if (!removed) return false;
 	accountsPurged.inc();
-	audit({
+	await audit(pool, {
 		event: "account.purged",
 		outcome: "succeeded",
 		request_id: requestId,

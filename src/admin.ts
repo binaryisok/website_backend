@@ -1,7 +1,7 @@
 import { Type as T, type Static } from "@sinclair/typebox";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Pool } from "pg";
-import { auditAdminRead } from "./audit.js";
+import { auditAdminRead, auditEvents, auditOutcomes } from "./audit.js";
 import { requireAdmin } from "./auth.js";
 import { fault } from "./errors.js";
 import {
@@ -115,6 +115,47 @@ const usage = T.Object({
 		}),
 	),
 });
+const auditEntry = T.Object({
+	id: uuid,
+	occurred_at: T.String({ format: "date-time" }),
+	event: literals(auditEvents),
+	outcome: literals(auditOutcomes),
+	request_id: uuid,
+	actor_type: T.Union([T.Literal("account"), T.Literal("system")]),
+	actor_id: T.Union([uuid, T.Null()], {
+		description:
+			"The signed-in account. Null for the system and for unauthenticated attempts.",
+	}),
+	target_account_id: T.Union([uuid, T.Null()]),
+	method: T.Union([T.String(), T.Null()]),
+	route: T.Union([T.String(), T.Null()], {
+		description: 'Route template, or "purge" for the purge worker.',
+	}),
+	details: T.Object(
+		{},
+		{
+			additionalProperties: true,
+			description:
+				"Per-event details from contracts/audit/event.json. Never content, filter values or credentials.",
+		},
+	),
+});
+const time = T.String({ format: "date-time" });
+const auditQuery = T.Object(
+	{
+		cursor,
+		limit,
+		event: T.Optional(literals(auditEvents)),
+		outcome: T.Optional(literals(auditOutcomes)),
+		actor_id: T.Optional(uuid),
+		target_account_id: T.Optional(uuid),
+		request_id: T.Optional(uuid),
+		since: T.Optional({ ...time, description: "Inclusive lower bound." }),
+		until: T.Optional({ ...time, description: "Exclusive upper bound." }),
+	},
+	{ additionalProperties: false },
+);
+
 export const maxUsageDays = 31;
 const DAY = 86_400_000;
 
@@ -143,10 +184,11 @@ const noStore = (reply: FastifyReply) =>
 	reply.header("Cache-Control", "private, no-store");
 
 export function adminRoutes(app: FastifyInstance, pool: Pool) {
+	const auditRead = auditAdminRead(pool);
 	app.get<{ Querystring: Static<typeof accountQuery> }>(
 		"/v1/admin/accounts",
 		{
-			onResponse: auditAdminRead,
+			onResponse: auditRead,
 			schema: {
 				operationId: "listAdminAccounts",
 				tags,
@@ -186,7 +228,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 	app.get<{ Params: { id: string } }>(
 		"/v1/admin/accounts/:id",
 		{
-			onResponse: auditAdminRead,
+			onResponse: auditRead,
 			schema: {
 				operationId: "getAdminAccount",
 				tags,
@@ -214,7 +256,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 	app.get<{ Querystring: Static<typeof jobQuery> }>(
 		"/v1/admin/jobs",
 		{
-			onResponse: auditAdminRead,
+			onResponse: auditRead,
 			schema: {
 				operationId: "listAdminJobs",
 				tags,
@@ -265,7 +307,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 	app.get<{ Querystring: Static<typeof usageQuery> }>(
 		"/v1/admin/usage",
 		{
-			onResponse: auditAdminRead,
+			onResponse: auditRead,
 			schema: {
 				operationId: "getAdminUsage",
 				tags,
@@ -317,6 +359,63 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 			noStore(reply);
 			req.auditItems = rows.length;
 			return { from: range[0], to: range[1], account_id: account, days: rows };
+		},
+	);
+
+	app.get<{ Querystring: Static<typeof auditQuery> }>(
+		"/v1/admin/audit",
+		{
+			onResponse: auditRead,
+			schema: {
+				operationId: "listAdminAuditEvents",
+				tags,
+				security,
+				querystring: auditQuery,
+				description:
+					"Admin only. The append-only audit log, newest first, filtered by event, outcome, actor, target account, request ID and an occurred_at range. Entries outlive purged accounts and are not part of the account export. Reading the log writes an admin.read entry.",
+				response: {
+					200: T.Object({ items: T.Array(auditEntry), page }),
+					...errors(400, 401, 403),
+				},
+			},
+		},
+		async (req, reply) => {
+			await requireAdmin(req);
+			const size = pageSize(req.query.limit);
+			const after =
+				req.query.cursor === undefined ? null : decodeKeyset(req.query.cursor);
+			const q = req.query;
+			const { rows } = await pool.query(
+				`SELECT id,occurred_at,event,outcome,request_id,actor_type,actor_id,target_account_id,method,route,details,
+ (extract(epoch FROM occurred_at)*1000000)::bigint::text AS position
+ FROM audit_log
+ WHERE ($1::text IS NULL OR event=$1) AND ($2::text IS NULL OR outcome=$2)
+ AND ($3::uuid IS NULL OR actor_id=$3) AND ($4::uuid IS NULL OR target_account_id=$4)
+ AND ($5::uuid IS NULL OR request_id=$5)
+ AND ($6::timestamptz IS NULL OR occurred_at>=$6) AND ($7::timestamptz IS NULL OR occurred_at<$7)
+ AND ($9::bigint IS NULL OR (occurred_at,id)<(timestamptz 'epoch'+$9::bigint*interval '1 microsecond',$10::uuid))
+ ORDER BY occurred_at DESC,id DESC LIMIT $8`,
+				[
+					q.event,
+					q.outcome,
+					q.actor_id,
+					q.target_account_id,
+					q.request_id,
+					q.since,
+					q.until,
+					size + 1,
+					after?.micros,
+					after?.id,
+				],
+			);
+			noStore(reply);
+			req.auditItems = Math.min(rows.length, size);
+			return paginate(
+				rows,
+				size,
+				({ position, ...row }) => row,
+				(last) => encodeKeyset(last.position, last.id),
+			);
 		},
 	);
 }
