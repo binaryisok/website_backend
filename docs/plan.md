@@ -10,7 +10,7 @@ build the image, push each commit and check CI. M3 includes evaluation and PDF s
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| Worksheets | Complete | Built-in generation, status results, free quota recovery and deployment smoke polling. |
+| Worksheets | Complete | Built-in generation, negotiated status results, free quota recovery and deployment smoke polling. |
 | Fresh database | Complete | test/fresh.test.ts migrates template0, registers with attestation, logs in and authenticates a profile request. |
 | Sign-in failures | Complete | test/auth.test.ts checks identical 401 UNAUTHORIZED responses and sanitized request ID logs. |
 | Tutor text and voice | Implemented for PCM | test/tutor-v2.test.ts checks signed orchestration with a simulated peer, PostgreSQL history, replay, disconnects, idempotency and isolation. |

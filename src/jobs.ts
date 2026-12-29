@@ -20,6 +20,7 @@ const job = {
 		},
 	},
 };
+const worksheetType = "application/vnd.study.worksheet+json";
 const security = [{ bearerAuth: [] }];
 
 export async function jobs(app: FastifyInstance, pool: Pool) {
@@ -159,14 +160,41 @@ export async function jobs(app: FastifyInstance, pool: Pool) {
 				schema: {
 					security,
 					params: { type: "object", required: ["id"], properties: { id } },
-					response: { 200: response },
+					...(category === "worksheet"
+						? {
+								description:
+									"Request application/vnd.study.worksheet+json in Accept for the stored result. Default application/json returns status only.",
+							}
+						: {}),
+					response: {
+						200:
+							category === "worksheet"
+								? {
+										description: "Worksheet job status",
+										content: {
+											"application/json": { schema },
+											[worksheetType]: { schema: response },
+										},
+									}
+								: response,
+					},
 				},
 			},
-			async (req) => {
+			async (req, reply) => {
 				const row = await lookup(pool, await authenticate(req), req.params.id);
 				if (!row || row.kind !== category)
 					throw fault(404, "NOT_FOUND", "Job not found");
 				const { result, ...status } = row;
+				if (category === "worksheet") {
+					reply.header("Vary", "Accept");
+					if (
+						!req.headers.accept
+							?.split(",")
+							.some((value) => value.trim().toLowerCase() === worksheetType)
+					)
+						return status;
+					reply.type(worksheetType);
+				}
 				return result ? row : status;
 			},
 		);

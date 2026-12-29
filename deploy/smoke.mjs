@@ -7,6 +7,7 @@ const timer = setTimeout(() => process.exit(1), 15000);
 let token;
 async function request(path, status, body, key) {
 	const headers = {};
+	if (path.startsWith("jobs/")) headers.accept = "application/vnd.study.worksheet+json";
 	if (token) headers.authorization = `Bearer ${token}`;
 	if (key) headers["idempotency-key"] = key;
 	if (body) headers["content-type"] = "application/json";

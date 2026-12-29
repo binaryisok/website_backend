@@ -91,11 +91,11 @@ test("worksheet submission, replay, ownership and lease recovery", async (t) => 
 			},
 		});
 	}
-	function get(authorization: string, id: string) {
+	function get(authorization: string, id: string, accept = "application/json") {
 		return app.inject({
 			method: "GET",
 			url: `/v1/jobs/${id}`,
-			headers: { authorization },
+			headers: { authorization, accept },
 		});
 	}
 	assert.equal((await post("")).statusCode, 401);
@@ -184,8 +184,20 @@ test("worksheet submission, replay, ownership and lease recovery", async (t) => 
 	} finally {
 		await stop();
 	}
-	const done = (await get(peer, pending.id)).json();
-	assert.equal(fetched(done), true);
+	const legacy = (await get(peer, pending.id)).json();
+	assert.equal(fetched(legacy), true);
+	assert.equal("result" in legacy, false);
+	const media = "application/vnd.study.worksheet+json";
+	const download = await get(peer, pending.id, media);
+	assert.ok(download.headers["content-type"]?.startsWith(media));
+	const done = download.json();
+	assert.equal(
+		ajv.validate(
+			spec.paths["/v1/jobs/{id}"].get.responses[200].content[media].schema,
+			done,
+		),
+		true,
+	);
 	assert.equal(done.status, "succeeded");
 	assert.equal(done.result.topic, payload.topic);
 	assert.equal(done.result.questions.length, 10);
