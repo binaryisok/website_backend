@@ -33,7 +33,13 @@ Reusing a rotated refresh token revokes that login, including the winning
 tokens in a concurrent refresh. Serialize refresh requests on the client.
 
 GET /v1/account/export streams a JSON snapshot of the signed-in user's
-profile, session expirations, jobs and tutor data. DELETE /v1/account
+profile as a no-store `account.json` attachment. The snapshot contains
+`account` (including registration attestation), sign-in `sessions`, tutor
+`conversations`, `turns`, `events` (including transcript and audio frames),
+`usage`, and `jobs` with requests and results. Match `render_references[].job_id`
+to `jobs[].id` for render inputs and completed `result.pdf_base64` data.
+Passwords, token material, fingerprints and worker leases are excluded.
+DELETE /v1/account
 immediately signs out all sessions and schedules deletion in 30 days.
 Both require a user access token. During the grace period POST
 /v1/account/restore with email and password to undo the request, then

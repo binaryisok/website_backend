@@ -49,6 +49,14 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		if (options.key) call.set("Idempotency-Key", options.key);
 		if (options.body) call.send(options.body);
 		const response = await call.expect(status);
+		if (path === "/v1/account/export" && status === 200) {
+			assert.equal(
+				response.headers["content-disposition"],
+				'attachment; filename="account.json"',
+			);
+			assert.equal(response.headers["cache-control"], "no-store");
+			assert.match(response.headers["content-type"], /^application\/json/);
+		}
 		const responses = spec.paths[path][method].responses;
 		const code = responses[status] ? status : `${Math.floor(status / 100)}XX`;
 		const pointer = path.replaceAll("/", "~1");
@@ -166,7 +174,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	);
 	await pool.query("INSERT INTO tutor_events VALUES($1,1,$2)", [
 		conversation,
-		{ type: "done" },
+		{ type: "transcript", text: "Explain refraction" },
 	]);
 	await pool.query("INSERT INTO tutor_usage VALUES($1,current_date,1)", [
 		ownerId,
@@ -175,7 +183,24 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	assert.equal(data.jobs.length, 3);
 	assert.equal(data.conversations[0].id, conversation);
 	assert.equal(data.turns[0].conversation_id, conversation);
-	assert.equal(data.events[0].response.type, "done");
+	assert.deepEqual(data.events[0].response, {
+		type: "transcript",
+		text: "Explain refraction",
+	});
+	assert.equal(data.account.client_surface, "web");
+	assert.ok(data.account.age_attested_at);
+	assert.equal(data.sessions.length, 1);
+	assert.equal(data.render_references.length, 1);
+	const render = data.render_references[0];
+	const pdf = data.jobs.find((job: { id: string }) => job.id === render.job_id);
+	assert.equal(pdf.request.kind, "pdf");
+	assert.equal(pdf.status, render.status);
+	const peerData = await run("get", "/v1/account/export", 200, {
+		token: other,
+	});
+	assert.deepEqual(peerData.events, []);
+	assert(!JSON.stringify(peerData).includes(render.job_id));
+	assert(!JSON.stringify(data).includes("fingerprint"));
 	assert.equal(data.usage[0].turns, 1);
 	assert(!JSON.stringify(data).includes("refresh_id"));
 	assert.equal(data.account.email, owner.email);

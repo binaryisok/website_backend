@@ -1,3 +1,4 @@
+import { snapshot } from "./export-schema.js";
 import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import type { Pool } from "pg";
@@ -6,14 +7,16 @@ import { fault } from "./errors.js";
 import { authenticate } from "./auth.js";
 
 const collections = {
-	sessions: "SELECT expires_at FROM sessions WHERE account_id=$1",
-	jobs: "SELECT id,request,status,result,created_at FROM jobs WHERE account_id=$1",
+	sessions: "SELECT id,expires_at FROM sessions WHERE account_id=$1",
+	jobs: "SELECT id,idempotency_key,request,status,result,created_at FROM jobs WHERE account_id=$1",
+	render_references:
+		"SELECT id AS job_id,status,created_at FROM jobs WHERE account_id=$1 AND request->>'kind'='pdf'",
 	conversations:
-		"SELECT id,last_event_id FROM tutor_conversations WHERE account_id=$1",
+		"SELECT id,last_event_id,protocol,voice_mode,created_at,updated_at,title,mode FROM tutor_conversations WHERE account_id=$1",
 	turns:
 		"SELECT conversation_id,client_message_id,started_at,event_id,response,user_message FROM tutor_turns WHERE account_id=$1",
 	events:
-		"SELECT conversation_id,event_id,response FROM tutor_events JOIN tutor_conversations ON conversation_id=id WHERE account_id=$1",
+		"SELECT conversation_id,event_id,response,e.created_at FROM tutor_events e JOIN tutor_conversations ON conversation_id=id WHERE account_id=$1 ORDER BY conversation_id,event_id",
 	usage: "SELECT day,turns FROM tutor_usage WHERE account_id=$1",
 };
 
@@ -24,7 +27,7 @@ async function* exportData(pool: Pool, id: string) {
 		const {
 			rows: [account],
 		} = await db.query(
-			"SELECT id,email,role,plan,pending_deletion,deletion_requested_at FROM accounts WHERE id=$1",
+			"SELECT id,email,role,plan,age_attested_at,client_surface,pending_deletion,deletion_requested_at FROM accounts WHERE id=$1",
 			[id],
 		);
 		if (!account) throw Error("Account unavailable");
@@ -71,19 +74,6 @@ export function accounts(
 	},
 ) {
 	const security = [{ bearerAuth: [] }];
-	const snapshot = {
-		type: "object",
-		required: ["account", ...Object.keys(collections)],
-		properties: {
-			account: { type: "object" },
-			...Object.fromEntries(
-				Object.keys(collections).map((name) => [
-					name,
-					{ type: "array", items: { type: "object" } },
-				]),
-			),
-		},
-	};
 	function download(reply: FastifyReply, id: string) {
 		return reply
 			.header("Cache-Control", "no-store")
