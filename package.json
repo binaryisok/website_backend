@@ -4,6 +4,7 @@
   "description": "Only public surface: /v1 REST + tutor WebSocket, auth, domain data, jobs. Owns Postgres migrations, the OpenAPI contract and deploy/. Source: TotalEducationn/website_backend (read-only).",
   "scripts": {
     "test": "bash test/run.sh",
+    "test:routes": "tsx --test test/documented-routes.test.ts",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint src test",

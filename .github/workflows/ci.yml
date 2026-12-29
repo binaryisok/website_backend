@@ -8,6 +8,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  documented-routes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Documented routes have OpenAPI entries
+        run: npm run test:routes
+
   ci:
     uses: ./.github/workflows/node-ci.yml
     with:
@@ -15,7 +29,7 @@ jobs:
       npm-check: true
 
   verify:
-    needs: ci
+    needs: [ci, documented-routes]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

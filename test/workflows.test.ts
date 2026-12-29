@@ -66,3 +66,17 @@ test("Compose API environment matches the backend template", () => {
 		"service_completed_successfully",
 	);
 });
+
+test("CI gates on documented routes having OpenAPI entries", () => {
+	const ci = parse(readFileSync(`${dir}ci.yml`, "utf8")) as {
+		jobs: Record<string, Job & { needs?: string[] }>;
+	};
+	const job = ci.jobs["documented-routes"];
+	assert(job?.steps?.some((s) => s.run === "npm run test:routes"));
+	assert(ci.jobs.verify.needs?.includes("documented-routes"));
+	const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+	assert.equal(
+		scripts["test:routes"],
+		"tsx --test test/documented-routes.test.ts",
+	);
+});
