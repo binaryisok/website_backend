@@ -11,6 +11,7 @@ export const snapshot = T.Object(
 			id,
 			email: text,
 			email_verified_at: nullableTime,
+			pending_email: T.Union([text, T.Null()]),
 			role: text,
 			plan: text,
 			pending_deletion: T.Boolean(),

@@ -3,8 +3,8 @@ import { sign, type Service } from "../clients/services.js";
 import { notificationFailures, notificationsDelivered } from "../metrics.js";
 
 // Receiver events. Keep in step with the CHECK constraint in
-// migrations/014_email.sql (which adds the email events of
-// src/workers/mail.ts) and the enum in contracts/notifications/event.json.
+// migrations/016_account_self_service.sql (which also lists the email events
+// of src/workers/mail.ts) and the enum in contracts/notifications/event.json.
 export const notificationEvents = [
 	"account.registered",
 	"account.deletion_requested",

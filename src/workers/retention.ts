@@ -1,6 +1,7 @@
 import { artifactsPurged } from "../metrics.js";
 import type { Pool } from "pg";
 import { transaction } from "../admission.js";
+import { purposes } from "../email-tokens.js";
 
 export function retentionDays(value = "90") {
 	if (!/^[1-9]\d{0,5}$/.test(value))
@@ -48,18 +49,23 @@ export async function purgeArtifacts(
  ), expired_tokens AS (
    DELETE FROM email_tokens WHERE expires_at<now()
    RETURNING 'email_token' AS kind
+ ), expired_email_changes AS (
+   UPDATE accounts SET pending_email=NULL,pending_email_requested_at=NULL
+   WHERE pending_email_requested_at<now()-make_interval(secs=>$2)
+   RETURNING 'pending_email' AS kind
  ), totals AS (
    SELECT kind,count(*) AS removed FROM (
      SELECT kind FROM expired_jobs UNION ALL SELECT kind FROM expired_media
      UNION ALL SELECT kind FROM expired_analytics
      UNION ALL SELECT kind FROM expired_notifications
      UNION ALL SELECT kind FROM expired_tokens
+     UNION ALL SELECT kind FROM expired_email_changes
    ) deleted GROUP BY kind
  )
  INSERT INTO retention_audit(retention_days,counts)
  SELECT $1,COALESCE(jsonb_object_agg(kind,removed),'{}'::jsonb) FROM totals RETURNING counts
  `,
-			[retentionDays(String(days))],
+			[retentionDays(String(days)), purposes.email_change.ttlSeconds],
 		);
 		return counts as Record<string, number>;
 	});

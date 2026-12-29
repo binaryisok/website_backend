@@ -1,5 +1,6 @@
 import { accounts } from "./account.js";
 import { recovery } from "./recovery.js";
+import { selfService } from "./self-service.js";
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { jwtVerify, SignJWT } from "jose";
@@ -247,6 +248,7 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 	}
 	accounts(app, pool, { credentials, limit, checkPassword });
 	recovery(app, pool, { credentials, hash });
+	selfService(app, pool, { credentials, hash, session: resolve });
 	app.post<{ Body: Credentials }>(
 		"/v1/auth/login",
 		{

@@ -145,6 +145,22 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	await run("post", "/v1/auth/email-verification/confirm", 400, {
 		body: { token: unused },
 	});
+	// Self-service: a wrong current password writes nothing.
+	// test/self-service.test.ts covers the flows.
+	await run("post", "/v1/auth/password", 401, {
+		body: { current_password: peer.password, new_password: randomUUID() },
+	});
+	await run("post", "/v1/auth/password", 403, {
+		token: other,
+		body: { current_password: randomUUID(), new_password: randomUUID() },
+	});
+	await run("post", "/v1/auth/email-change", 403, {
+		token: other,
+		body: { email: credentials().email, password: randomUUID() },
+	});
+	await run("post", "/v1/auth/email-change/confirm", 400, {
+		body: { token: unused },
+	});
 	for (const [path, body] of Object.entries({
 		"/v1/jobs": { kind: "worksheet", topic: "Optics", question_count: 3 },
 		"/v1/evaluations": { script: randomUUID() },

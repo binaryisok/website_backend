@@ -7,6 +7,7 @@ import type { Pool, PoolClient } from "pg";
 export const purposes = {
 	verification: { event: "email.verification", ttlSeconds: 24 * 3600 },
 	password_reset: { event: "email.password_reset", ttlSeconds: 3600 },
+	email_change: { event: "email.change", ttlSeconds: 24 * 3600 },
 } as const;
 export type Purpose = keyof typeof purposes;
 // base64url of 32 bytes.

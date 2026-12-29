@@ -47,7 +47,10 @@ function fakeProvider() {
 }
 
 test("the outbox CHECK lists the receiver events and the email events", () => {
-	const migration = readFileSync("migrations/014_email.sql", "utf8");
+	const migration = readFileSync(
+		"migrations/016_account_self_service.sql",
+		"utf8",
+	);
 	const check = /event IN \(([^)]*)\)/.exec(migration)?.[1];
 	assert.deepEqual(
 		check?.split(",").map((value) => value.replaceAll("'", "")),
