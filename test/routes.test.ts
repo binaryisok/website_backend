@@ -1,3 +1,4 @@
+import { purgeAccount } from "../src/workers/purge.js";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -34,7 +35,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	const http = request(app.server);
 	const covered = new Set<string>();
 	async function run(
-		method: "get" | "post",
+		method: "get" | "post" | "delete",
 		path: string,
 		status: number,
 		options: { token?: string; body?: object; key?: string; id?: string } = {},
@@ -66,9 +67,10 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	});
 	const owner = credentials();
 	await run("post", "/v1/auth/register", 201, { body: owner });
-	const other = (
-		await run("post", "/v1/auth/register", 201, { body: credentials() })
-	).access_token;
+	const peer = credentials();
+	await run("post", "/v1/auth/register", 201, { body: peer });
+	const other = (await run("post", "/v1/auth/login", 200, { body: peer }))
+		.access_token;
 	const login = await run("post", "/v1/auth/login", 200, { body: owner });
 	const { access_token: token } = await run("post", "/v1/auth/refresh", 200, {
 		body: { refresh_token: login.refresh_token },
@@ -113,7 +115,82 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		await run("get", read, 404, { token, id: independent.id });
 		assert.deepEqual(await run("post", path, 202, { token, key, body }), job);
 	}
-	await run("post", "/v1/auth/logout", 204, { token });
+	await run("get", "/v1/account/export", 401);
+	await run("delete", "/v1/account", 401);
+	const conversation = randomUUID();
+	const { id: ownerId } = await run("get", "/v1/auth/me", 200, { token });
+	await pool.query("INSERT INTO tutor_conversations VALUES($1,$2,1)", [
+		conversation,
+		ownerId,
+	]);
+	await pool.query(
+		"INSERT INTO tutor_turns(conversation_id,client_message_id,fingerprint,account_id) VALUES($1,$2,$3,$4)",
+		[conversation, randomUUID(), randomUUID(), ownerId],
+	);
+	await pool.query("INSERT INTO tutor_events VALUES($1,1,$2)", [
+		conversation,
+		{ type: "done" },
+	]);
+	await pool.query("INSERT INTO tutor_usage VALUES($1,current_date,1)", [
+		ownerId,
+	]);
+	const data = await run("get", "/v1/account/export", 200, { token });
+	assert.equal(data.jobs.length, 3);
+	assert.equal(data.conversations[0].id, conversation);
+	assert.equal(data.turns[0].conversation_id, conversation);
+	assert.equal(data.events[0].response.type, "done");
+	assert.equal(data.usage[0].turns, 1);
+	assert(!JSON.stringify(data).includes("refresh_id"));
+	assert.equal(data.account.email, owner.email);
+	assert(!JSON.stringify(data).includes("password"));
+	await run("delete", "/v1/account", 204, { token });
+	await run("get", "/v1/auth/me", 401, { token });
+	const blocked = await run("post", "/v1/auth/login", 403, { body: owner });
+	assert.match(blocked.message, /Restore before/);
+	assert.equal(await purgeAccount(pool), false);
+	const pending = await run("post", "/v1/account/export", 200, { body: owner });
+	assert.equal(pending.account.pending_deletion, true);
+	assert.equal(pending.sessions.length, 0);
+	await run("post", "/v1/account/restore", 204, { body: owner });
+	const restored = await run("post", "/v1/auth/login", 200, { body: owner });
+	await run("delete", "/v1/account", 204, { token: restored.access_token });
+	await pool.query(
+		"UPDATE accounts SET deletion_requested_at=now()-interval '31 days' WHERE id=$1",
+		[ownerId],
+	);
+	await run("post", "/v1/account/restore", 409, { body: owner });
+	await run("post", "/v1/account/export", 200, { body: owner });
+	assert.equal(await purgeAccount(pool), true);
+	assert.equal(await purgeAccount(pool), false);
+	const audit = await pool.query(
+		"SELECT rows_removed,objects_removed FROM deletion_audit",
+	);
+	assert.deepEqual(audit.rows, [{ rows_removed: "11", objects_removed: "0" }]);
+	assert.equal(
+		(await pool.query("SELECT FROM accounts WHERE id=$1", [ownerId])).rowCount,
+		0,
+	);
+	assert.equal(
+		(
+			await pool.query("SELECT FROM tutor_events WHERE conversation_id=$1", [
+				conversation,
+			])
+		).rowCount,
+		0,
+	);
+	assert.equal(
+		(
+			await pool.query("SELECT FROM job_queue WHERE job_id=ANY($1)", [
+				data.jobs.map((job: { id: string }) => job.id),
+			])
+		).rowCount,
+		0,
+	);
+	assert.equal(
+		(await run("get", "/v1/account/export", 200, { token: other })).jobs.length,
+		3,
+	);
+	await run("post", "/v1/auth/logout", 204, { token: other });
 	await run("get", "/v1/auth/me", 401, { token });
 	assert.deepEqual(
 		covered,

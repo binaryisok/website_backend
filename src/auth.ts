@@ -1,7 +1,9 @@
+import { accounts } from "./account.js";
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { jwtVerify, SignJWT } from "jose";
 import type { Pool } from "pg";
+import { passwordBudget } from "./admission.js";
 import { fault } from "./errors.js";
 
 type Credentials = { email: string; password: string };
@@ -92,6 +94,11 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 	const key = Buffer.from(secret);
 	if (key.length < 32) throw new Error("JWT secret must be at least 32 bytes");
 	const issuer = "website_backend";
+	const allowed = passwordBudget(10);
+	async function limit(request: FastifyRequest<{ Body: Credentials }>) {
+		if (!allowed(request.body.email.toLowerCase()))
+			throw fault(429, "CONFLICT", "Too many password attempts");
+	}
 
 	async function issue(session: Session) {
 		function sign(audience: string) {
@@ -111,7 +118,10 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 		};
 	}
 
-	async function verify(raw: string, audience: "access" | "refresh") {
+	async function verify(
+		raw: string,
+		audience: "access" | "refresh" | ("access" | "tutor-identity")[],
+	) {
 		try {
 			const { payload } = await jwtVerify(raw, key, {
 				issuer,
@@ -135,8 +145,11 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 		if (!header?.startsWith("Bearer ")) throw unauthorized();
 		return access(header.slice(7));
 	};
-	async function access(token: string) {
-		const claims = await verify(token, "access");
+	async function access(
+		token: string,
+		audience: "access" | ("access" | "tutor-identity")[] = "access",
+	) {
+		const claims = await verify(token, audience);
 		const {
 			rows: [current],
 		} = await pool.query<Account & { session_id: string }>(
@@ -150,50 +163,77 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 
 	app.post<{ Body: Credentials }>(
 		"/v1/auth/register",
-		{ schema: { body: credentials, response: { 201: tokens } } },
+		{
+			preHandler: limit,
+			schema: {
+				body: credentials,
+				response: {
+					201: {
+						type: "object",
+						additionalProperties: false,
+						required: ["accepted"],
+						properties: { accepted: { type: "boolean" } },
+					},
+				},
+			},
+		},
 		async (request, reply) => {
 			const salt = randomBytes(16);
 			const digest = await hash(request.body.password, salt);
-			const {
-				rows: [session],
-			} = await pool.query<Session>(
-				`WITH created AS (
-     INSERT INTO accounts(email,password_salt,password_hash) VALUES ($1,$2,$3)
-     ON CONFLICT(email) DO NOTHING RETURNING id
-   ) INSERT INTO sessions(account_id) SELECT id FROM created RETURNING *`,
+			await pool.query(
+				"INSERT INTO accounts(email,password_salt,password_hash) VALUES ($1,$2,$3) ON CONFLICT(email) DO NOTHING",
 				[request.body.email.toLowerCase(), salt, digest],
 			);
-			if (!session) throw fault(409, "CONFLICT", "Account already exists");
 			reply.code(201);
-			return issue(session);
+			return { accepted: true };
 		},
 	);
 
+	async function checkPassword(request: FastifyRequest<{ Body: Credentials }>) {
+		const {
+			rows: [user],
+		} = await pool.query<{
+			id: string;
+			password_salt: Buffer;
+			password_hash: Buffer;
+			restore_until: Date | null;
+			restorable: boolean;
+		}>(
+			"SELECT id,password_salt,password_hash,deletion_requested_at+interval '30 days' AS restore_until,deletion_requested_at>now()-interval '30 days' AS restorable FROM accounts WHERE email=$1",
+			[request.body.email.toLowerCase()],
+		);
+		const digest = await hash(
+			request.body.password,
+			user?.password_salt ?? randomBytes(16),
+		);
+		if (!user || !timingSafeEqual(digest, user.password_hash))
+			throw unauthorized();
+		return user;
+	}
+	accounts(app, pool, { credentials, limit, checkPassword });
 	app.post<{ Body: Credentials }>(
 		"/v1/auth/login",
-		{ schema: { body: credentials, response: { 200: tokens } } },
+		{
+			preHandler: limit,
+			schema: { body: credentials, response: { 200: tokens } },
+		},
 		async (request) => {
-			const {
-				rows: [user],
-			} = await pool.query<{
-				id: string;
-				password_salt: Buffer;
-				password_hash: Buffer;
-			}>("SELECT id,password_salt,password_hash FROM accounts WHERE email=$1", [
-				request.body.email.toLowerCase(),
-			]);
-			const digest = await hash(
-				request.body.password,
-				user?.password_salt ?? randomBytes(16),
-			);
-			if (!user || !timingSafeEqual(digest, user.password_hash))
-				throw unauthorized();
+			const user = await checkPassword(request);
+			if (user.restore_until)
+				throw fault(
+					403,
+					"UNAUTHORIZED",
+					user.restorable
+						? `Account scheduled for deletion. Restore before ${user.restore_until.toISOString()}`
+						: "Account scheduled for deletion. Restore window closed.",
+				);
 			const {
 				rows: [session],
 			} = await pool.query<Session>(
-				"INSERT INTO sessions(account_id) VALUES ($1) RETURNING *",
+				"INSERT INTO sessions(account_id) SELECT id FROM accounts WHERE id=$1 AND NOT pending_deletion FOR UPDATE RETURNING *",
 				[user.id],
 			);
+			if (!session) throw unauthorized();
 			return issue(session);
 		},
 	);
@@ -220,7 +260,14 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 				"UPDATE sessions SET refresh_id=gen_random_uuid() WHERE id=$1 AND account_id=$2 AND refresh_id=$3 AND expires_at>now() RETURNING *",
 				[claims.sid, claims.sub, claims.jti],
 			);
-			if (!session) throw unauthorized();
+			if (!session) {
+				// Only a verified refresh JWT can revoke its own family.
+				await pool.query("DELETE FROM sessions WHERE id=$1 AND account_id=$2", [
+					claims.sid,
+					claims.sub,
+				]);
+				throw unauthorized();
+			}
 			return issue(session);
 		},
 	);
@@ -230,25 +277,23 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 		{ schema: { security, response: { 200: account } } },
 		async (request) => {
 			const header = request.headers.authorization;
-			if (header?.startsWith("Bearer ")) {
-				const verified = await jwtVerify(header.slice(7), key, {
-					issuer,
-					audience: "grading-identity",
-					algorithms: ["HS256"],
-					requiredClaims: ["exp", "sub"],
-				}).catch(() => null);
-				if (verified) {
-					const {
-						rows: [owner],
-					} = await pool.query(
-						"SELECT a.id,a.email,a.role,a.plan FROM accounts a JOIN jobs j ON j.account_id=a.id WHERE j.id=$1 AND j.status='running' AND j.request->>'kind'='evaluation'",
-						[verified.payload.sub],
-					);
-					if (!owner) throw unauthorized();
-					return owner;
-				}
-			}
-			return resolveSession(request);
+			if (!header?.startsWith("Bearer ")) throw unauthorized();
+			const verified = await jwtVerify(header.slice(7), key, {
+				issuer,
+				audience: "grading-identity",
+				algorithms: ["HS256"],
+				requiredClaims: ["exp", "sub"],
+			}).catch(() => null);
+			if (!verified)
+				return access(header.slice(7), ["access", "tutor-identity"]);
+			const {
+				rows: [owner],
+			} = await pool.query(
+				"SELECT a.id,a.email,a.role,a.plan FROM accounts a JOIN jobs j ON j.account_id=a.id WHERE j.id=$1 AND j.status='running' AND j.request->>'kind'='evaluation'",
+				[verified.payload.sub],
+			);
+			if (!owner) throw unauthorized();
+			return owner;
 		},
 	);
 	app.post(
@@ -262,5 +307,19 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 			return reply.code(204).send();
 		},
 	);
-	return access;
+	return async (token: string) => {
+		const account = await access(token);
+		return {
+			...account,
+			identity: () =>
+				new SignJWT({ sid: account.session_id })
+					.setProtectedHeader({ alg: "HS256" })
+					.setIssuer(issuer)
+					.setSubject(account.id)
+					.setAudience("tutor-identity")
+					.setIssuedAt()
+					.setExpirationTime("30s")
+					.sign(key),
+		};
+	};
 }

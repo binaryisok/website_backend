@@ -10,7 +10,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git show "$base:openapi.json" > "$tmp/baseline.json"
 cp openapi.json "$tmp/current.json"
-docker run --rm -v "$tmp:/spec:ro" tufin/oasdiff:v1.46.0 breaking /spec/baseline.json /spec/current.json --fail-on ERR
+cp deploy/register-migration.txt "$tmp/"
+docker run --rm -v "$tmp:/spec:ro" tufin/oasdiff:v1.46.0 breaking /spec/baseline.json /spec/current.json --err-ignore /spec/register-migration.txt --fail-on ERR
 contract=$(git describe --tags --abbrev=0 --match 'contracts-v*' 2>/dev/null || true)
 if [[ -n "$contract" ]]; then
   git show "$contract:contracts/openapi.contract.yaml" > "$tmp/base.yaml"

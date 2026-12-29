@@ -12,7 +12,7 @@ Start the [canonical Compose stack and three-service smoke](docs/runbook.md#cano
 
 ### Backend-only checks
 
-Use Node 22, npm, OpenSSL and Docker. Run `npm ci` and `npm run check`
+Use Node 22, npm, Python 3, OpenSSL and Docker. Run `npm ci` and `npm run check`
 for lint, formatting checks, type checking, tests and build. Tests provision
 and remove an isolated PostgreSQL 18 container. Run `npm run format` to
 format TypeScript and `npm run openapi` after route changes.
@@ -21,6 +21,26 @@ Set DATABASE_URL to a dedicated backend PostgreSQL database and JWT_SECRET
 to a randomly generated secret of at least 32 bytes via the environment.
 Run `npm start` after building. Migrations run on startup. PORT defaults to
 3000. See openapi.json for request bodies and response schemas.
+
+## Account security and migration
+
+POST /v1/auth/register now returns 201 with `{"accepted":true}` for both
+new and existing addresses. Clients must use POST /v1/auth/login to obtain
+tokens. The contract check lists the three response field changes in
+deploy/register-migration.txt. Login and registration share limits of 10
+attempts per normalized email and 100 per IP per minute per API process.
+Reusing a rotated refresh token revokes that login, including the winning
+tokens in a concurrent refresh. Serialize refresh requests on the client.
+
+GET /v1/account/export streams a JSON snapshot of the signed-in user's
+profile, session expirations, jobs and tutor data. DELETE /v1/account
+immediately signs out all sessions and schedules deletion in 30 days.
+Both require a user access token. During the grace period POST
+/v1/account/restore with email and password to undo the request, then
+log in again. POST /v1/account/export with those credentials works while
+deletion is pending until purge. The purge worker checks every minute
+and records anonymous row counts. These operations cover the backend database
+only. They do not manage retention in independent services or backups.
 
 ## Worksheet jobs
 
@@ -83,13 +103,21 @@ These interfaces are tested with fakes. The LLM routes remain provisional.
   render workflow to 30 seconds. Both workflows send the job UUID as
   Idempotency-Key on POST across lease recovery.
 - GET /internal/v2/tutor upgrades to WebSocket for one turn. Send version
-  2 auth with the access token and a conversation key combining the public
+  2 auth with a 30-second session-bound identity JWT for /v1/auth/me and a conversation key combining the public
   conversation and message IDs. This isolates each upstream stream from
   older turns. Wait for ready, send the turn, handle ping and persist each
   output with a local conversation sequence number before delivery.
 
-Both services currently authenticate with bearer credentials and do
-not verify the additional HMAC signatures. Enable private routes in
+The canonical lane requires signatures at the orchestration ASGI entry
+point and at pdf_gateway, the only service on the renderer's private
+network besides the renderer itself. For separate deployments install
+these same verifiers and point PDF_URL at the gateway. Direct connections
+to unwrapped service images lack signature enforcement. Existing lane
+stack.env files must copy LLM_HMAC_SECRET into the llm_orchestration
+section, add the pdf_gateway section with matching PDF_HMAC_SECRET and
+change PDF_URL to http://pdf_gateway:3001 before running render-env.sh.
+Use one verifier process per key. Nonces are retained in process memory
+through the 60-second clock tolerance window and reset on restart. Enable private routes in
 llm_orchestration and configure its BACKEND_URL for identity checks.
 
 For each request, join uppercase method, path, Unix timestamp in seconds,

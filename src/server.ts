@@ -1,3 +1,4 @@
+import { startPurge } from "./workers/purge.js";
 import { gradingIdentity } from "./auth.js";
 import { worker } from "./workers/jobs.js";
 import { buildApp } from "./app.js";
@@ -20,6 +21,7 @@ const pdf = renderer && bearer ? { ...renderer, bearer } : undefined;
 const app = buildApp({ pool, secret: JWT_SECRET, llm });
 app.addHook("onClose", async () => pool.end());
 await migrate(pool);
+app.addHook("onClose", startPurge(pool));
 const stopWorker = worker(pool, {
 	llm: llm && { ...llm, identity: gradingIdentity(JWT_SECRET) },
 	pdf,

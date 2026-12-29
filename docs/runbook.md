@@ -60,6 +60,9 @@ Inject POSTGRES_PASSWORD (random hex), JWT_SECRET (at least 32 random bytes
 encoded as hex) and API_IMAGE from the deployment secret store. Keep them
 stable across restarts. Supply LLM_URL and LLM_HMAC_SECRET for grading and
 tutoring, PDF_URL, PDF_HMAC_SECRET and PDF_AUTH_KEY for rendering.
+Use the signed lane entry points described in the README. Keep the
+renderer isolated and target pdf_gateway. Update existing stack.env
+sections from .env.example before deploying this change.
 Without those services jobs stay queued and live tutor turns fail.
 Worksheet generation is pending. Keep these features disabled at the edge
 until their workers are available.

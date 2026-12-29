@@ -51,7 +51,8 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 
 	const registration = await post("register", account);
 	assert.equal(registration.statusCode, 201);
-	const { access_token, refresh_token } = registration.json<{
+	assert.deepEqual(registration.json(), { accepted: true });
+	const { access_token, refresh_token } = (await post("login", account)).json<{
 		access_token: string;
 		refresh_token: string;
 	}>();
@@ -63,10 +64,11 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 				(
 					await post("register", {
 						...account,
+						password: randomValue(),
 						email: account.email.toUpperCase(),
 					})
-				).statusCode,
-				409,
+				).body,
+				registration.body,
 			);
 			assert.equal(
 				(await post("login", { ...account, password: randomValue() }))
@@ -136,7 +138,10 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 			assert.deepEqual(responses.map((r) => r.statusCode).sort(), [200, 401]);
 			const winner = responses.find((r) => r.statusCode === 200);
 			assert.ok(winner);
-			const pair = winner.json();
+			const reused = winner.json();
+			assert.equal((await me(reused.access_token)).statusCode, 401);
+			assert.equal((await refresh(reused.refresh_token)).statusCode, 401);
+			const pair = (await post("login", account)).json();
 			assert.equal((await refresh(refresh_token)).statusCode, 401);
 			assert.equal((await me(pair.access_token)).statusCode, 200);
 			const logout = await app.inject({
@@ -149,4 +154,27 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 			assert.equal((await refresh(pair.refresh_token)).statusCode, 401);
 		},
 	);
+});
+
+test("normalized account budget spans IPs and both password endpoints", async (t) => {
+	const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+	const app = buildApp({ pool, secret: randomValue() });
+	t.after(async () => {
+		await app.close();
+		await pool.end();
+	});
+	await migrate(pool);
+	const email = randomUUID() + "@example.org";
+	for (let i = 0; i < 12; i++) {
+		const response = await app.inject({
+			remoteAddress: "192.0.2." + i,
+			method: "POST",
+			url: "/v1/auth/" + (i % 2 ? "register" : "login"),
+			payload: {
+				email: i % 2 ? email.toUpperCase() : email,
+				password: randomValue(),
+			},
+		});
+		assert.equal(response.statusCode, i >= 10 ? 429 : i % 2 ? 201 : 401);
+	}
 });

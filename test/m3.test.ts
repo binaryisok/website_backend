@@ -1,3 +1,4 @@
+import { decodeJwt } from "jose";
 import { gradingIdentity } from "../src/auth.js";
 import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
@@ -139,16 +140,31 @@ test("M3 gateway and jobs with signed fake services", {
 		upgrades++;
 		let upstreamId = "";
 		let ready = false;
-		ws.on("message", (raw) => {
+		ws.on("message", async (raw) => {
 			const data = JSON.parse(raw.toString());
 			if (!ready) {
 				assert.equal(data.type, "auth");
 				assert.equal(data.version, 2);
 				upstreamId = data.conversation_id;
-				assert(
-					typeof data.token === "string" &&
-						identities.get(upstreamId.split(":")[0]) === data.token,
-					"upstream must authenticate as conversation owner",
+				const owner = identities.get(upstreamId.split(":")[0]);
+				assert(owner);
+				assert.notEqual(owner, data.token);
+				assert.equal(decodeJwt(data.token).aud, "tutor-identity");
+				assert.equal(decodeJwt(data.token).sub, decodeJwt(owner).sub);
+				const headers = { authorization: `Bearer ${data.token}` };
+				assert.equal(
+					(await app.inject({ url: "/v1/auth/me", headers })).statusCode,
+					200,
+				);
+				assert.equal(
+					(
+						await app.inject({
+							method: "POST",
+							url: "/v1/auth/logout",
+							headers,
+						})
+					).statusCode,
+					401,
 				);
 				ready = true;
 				ws.send(
@@ -203,13 +219,19 @@ test("M3 gateway and jobs with signed fake services", {
 	});
 	const base = await app.listen({ port: 0, host: "127.0.0.1" });
 	async function register() {
-		const res = await app.inject({
-			method: "POST",
-			url: "/v1/auth/register",
-			payload: { email: `${randomUUID()}@example.org`, password: key() },
-		});
-		assert.equal(res.statusCode, 201);
-		return res.json().access_token as string;
+		const payload = {
+			email: `${randomUUID()}@example.org`,
+			password: randomUUID(),
+		};
+		assert.equal(
+			(await app.inject({ method: "POST", url: "/v1/auth/register", payload }))
+				.statusCode,
+			201,
+		);
+		const token = (
+			await app.inject({ method: "POST", url: "/v1/auth/login", payload })
+		).json().access_token as string;
+		return token;
 	}
 	const token = await register(),
 		other = await register();

@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
+import test from "node:test";
+import { parse } from "yaml";
+
+const dir = ".github/workflows/";
+type Job = {
+	permissions?: { packages?: string };
+	if?: string;
+	steps?: { uses?: string; with?: Record<string, unknown>; run?: string }[];
+};
+const workflows = readdirSync(dir)
+	.filter((name) => /\.ya?ml$/.test(name))
+	.map(
+		(name) =>
+			parse(readFileSync(dir + name, "utf8")) as {
+				permissions?: Job["permissions"];
+				jobs: Record<string, Job>;
+			},
+	);
+const jobs = workflows.flatMap((w) => Object.values(w.jobs));
+test("only tag pushes can write packages", () => {
+	for (const workflow of workflows)
+		assert.notEqual(workflow.permissions?.packages, "write");
+	for (const job of jobs)
+		if (job.permissions?.packages === "write")
+			assert.equal(
+				job.if,
+				"github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')",
+			);
+});
+test("checkout never persists credentials", () => {
+	const steps = jobs
+		.flatMap((j) => j.steps ?? [])
+		.filter((s) => s.uses?.startsWith("actions/checkout@"));
+	assert(steps.length);
+	for (const step of steps)
+		assert.equal(step.with?.["persist-credentials"], false);
+});
+test("release attaches existing runbook and compose assets", () => {
+	const command = jobs
+		.flatMap((j) => j.steps ?? [])
+		.find((s) => s.run?.includes("gh release create"))?.run;
+	assert(command);
+	const assets = command.split("--notes-file ")[1].trim().split(/\s+/);
+	assert(assets.includes("docs/runbook.md"));
+	for (const path of assets)
+		if (path !== "image.env") assert(existsSync(path), path);
+});

@@ -43,6 +43,7 @@ else
   compose build website_backend llm_orchestration pdf_katex website_frontend
 fi
 compose up --no-build -d --wait --wait-timeout 300
+compose exec -T website_backend node --input-type=module < "$scripts/signatures.mjs"
 rid=$(node "$scripts/probe.mjs" "http://$(compose port website_backend 8080)")
 check_log() {
   compose logs --no-color --no-log-prefix "$1" | python3 -c '

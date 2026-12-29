@@ -46,16 +46,19 @@ test("worksheet submission, replay, ownership and lease recovery", async (t) => 
 			.schema,
 	);
 	async function register() {
-		const response = await app.inject({
-			method: "POST",
-			url: "/v1/auth/register",
-			payload: {
-				email: `${randomUUID()}@example.org`,
-				password: randomBytes(16).toString("hex"),
-			},
-		});
-		assert.equal(response.statusCode, 201);
-		return `Bearer ${response.json().access_token}`;
+		const payload = {
+			email: `${randomUUID()}@example.org`,
+			password: randomUUID(),
+		};
+		assert.equal(
+			(await app.inject({ method: "POST", url: "/v1/auth/register", payload }))
+				.statusCode,
+			201,
+		);
+		const token = (
+			await app.inject({ method: "POST", url: "/v1/auth/login", payload })
+		).json().access_token as string;
+		return `Bearer ${token}`;
 	}
 	const owner = await register();
 	const peer = await register();

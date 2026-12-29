@@ -21,9 +21,13 @@ export function buildApp({
 	const allowed = passwordBudget();
 	app.addHook("onRequest", async (req) => {
 		if (
-			["/v1/auth/login", "/v1/auth/register"].includes(
-				req.routeOptions.url ?? "",
-			) &&
+			req.method === "POST" &&
+			[
+				"/v1/auth/login",
+				"/v1/auth/register",
+				"/v1/account/export",
+				"/v1/account/restore",
+			].includes(req.routeOptions.url ?? "") &&
 			!allowed(req.ip)
 		)
 			throw fault(429, "CONFLICT", "Too many password attempts");
@@ -46,6 +50,7 @@ export function buildApp({
 	});
 	app.register(async (api) => {
 		const access = await auth(api, pool, secret);
+
 		gateway(api, { pool, access, ...options });
 		await jobs(api, pool);
 		api.get(

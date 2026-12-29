@@ -103,6 +103,7 @@ services:
 
   # ------------------------------------------------------------------- apps
   pdf_katex:
+    networks: [renderer]
     <<: *app
     init: false # image already runs tini
     image: ${IMAGE_REGISTRY:-jee}/pdf_katex:${PDF_KATEX_TAG:-local}
@@ -147,6 +148,16 @@ services:
       start_period: 40s
       start_interval: 2s
 
+  pdf_gateway:
+    <<: *app
+    image: ${IMAGE_REGISTRY:-jee}/website_backend:${WEBSITE_BACKEND_TAG:-local}
+    command: [node, /pdf-gateway.cjs]
+    volumes: [./pdf-gateway.cjs:/pdf-gateway.cjs:ro]
+    env_file: [./env/pdf_gateway.env]
+    networks: [default, renderer]
+    depends_on:
+      pdf_katex: { condition: service_healthy }
+
   website_backend:
     <<: *app
     image: ${IMAGE_REGISTRY:-jee}/website_backend:${WEBSITE_BACKEND_TAG:-local}
@@ -161,7 +172,7 @@ services:
       redis: { condition: service_healthy }
       minio-init: { condition: service_completed_successfully }
       llm_orchestration: { condition: service_healthy }
-      pdf_katex: { condition: service_healthy }
+      pdf_gateway: { condition: service_started }
       otel-collector: *otel-dep
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
@@ -257,3 +268,7 @@ volumes:
   miniodata:
   promdata:
   grafanadata:
+
+networks:
+  renderer:
+    internal: true

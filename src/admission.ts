@@ -29,7 +29,7 @@ export async function capacity(db: PoolClient, account: string) {
 }
 
 // Limit password hashing before allocating scrypt memory. Bound the IP map too.
-export function passwordBudget() {
+export function passwordBudget(limit = 100) {
 	const buckets = new Map<string, number>();
 	let reset = 0;
 	return (ip: string, now = Date.now()) => {
@@ -38,7 +38,7 @@ export function passwordBudget() {
 			reset = now + 60000;
 		}
 		const used = buckets.get(ip) ?? 0;
-		if (used >= 100 || (!used && buckets.size >= 10000)) return false;
+		if (used >= limit || (!used && buckets.size >= 10000)) return false;
 		buckets.set(ip, used + 1);
 		return true;
 	};
