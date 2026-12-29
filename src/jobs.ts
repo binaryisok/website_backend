@@ -171,6 +171,7 @@ export async function jobs(app: FastifyInstance, pool: Pool) {
 							category === "worksheet"
 								? {
 										description: "Worksheet job status",
+										headers: { Vary: { type: "string", enum: ["Accept"] } },
 										content: {
 											"application/json": { schema },
 											[worksheetType]: { schema: response },

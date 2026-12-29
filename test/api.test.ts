@@ -24,6 +24,30 @@ test("health matches committed contract and generated API is current", async (t)
 		),
 	);
 });
+test("OpenAPI includes every registered operation and no extra paths", async (t) => {
+	const pool = new Pool();
+	const app = buildApp({ pool, secret: randomBytes(32).toString("hex") });
+	t.after(async () => {
+		await app.close();
+		await pool.end();
+	});
+	const registered = new Set<string>();
+	app.addHook("onRoute", (route) => {
+		for (const method of [route.method].flat()) {
+			// Fastify automatically adds HEAD for each GET.
+			if (method === "HEAD") continue;
+			const path = route.url.replace(/:(\w+)/g, "{$1}");
+			registered.add(method.toLowerCase() + " " + path);
+		}
+	});
+	await app.ready();
+	const documented = new Set(
+		Object.entries(spec.paths).flatMap(([path, operations]) =>
+			Object.keys(operations as object).map((method) => method + " " + path),
+		),
+	);
+	assert.deepEqual(documented, registered);
+});
 test("errors match contract without exposing exceptions", async (t) => {
 	const app = buildApp({
 		pool: new Pool(),

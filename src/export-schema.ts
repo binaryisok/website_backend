@@ -72,6 +72,13 @@ export const snapshot = T.Object(
 		usage: T.Array(T.Object({ day: time, turns: integer })),
 	},
 	{
+		headers: {
+			"Content-Disposition": {
+				type: "string",
+				enum: ['attachment; filename="account.json"'],
+			},
+			"Cache-Control": { type: "string", enum: ["no-store"] },
+		},
 		description:
 			"Private account.json download. Excludes authentication secrets and internal worker state.",
 	},

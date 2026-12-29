@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Compare the committed bytes as well as the release's wire compatibility.
+npm run openapi -- --check
 repo=${GITHUB_REPOSITORY:-binaryisok/website_backend}
 # An API error must fail the gate. Bootstrap only when no stable release exists.
 tag=$(gh api "repos/$repo/releases?per_page=100" --paginate --slurp | jq -r 'add | map(select(.draft == false and .prerelease == false)) | max_by(.published_at) | .tag_name // ""')

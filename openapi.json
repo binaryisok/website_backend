@@ -875,6 +875,24 @@
         "responses": {
           "200": {
             "description": "Private account.json download. Excludes authentication secrets and internal worker state.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "attachment; filename=\"account.json\""
+                  ]
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1257,6 +1275,24 @@
         "responses": {
           "200": {
             "description": "Private account.json download. Excludes authentication secrets and internal worker state.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "attachment; filename=\"account.json\""
+                  ]
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2921,6 +2957,16 @@
         "responses": {
           "200": {
             "description": "Worksheet job status",
+            "headers": {
+              "Vary": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "Accept"
+                  ]
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
