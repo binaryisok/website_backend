@@ -22,13 +22,41 @@ const bearer = process.env.PDF_AUTH_KEY;
 if (renderer && !bearer) throw Error("PDF_AUTH_KEY required");
 const pdf = renderer && bearer ? { ...renderer, bearer } : undefined;
 const app = buildApp({ pool, secret: JWT_SECRET, llm });
-app.addHook("onClose", async () => pool.end());
-app.addHook("onClose", startPurge(pool));
-const stopWorker = worker(pool, {
-	llm,
-	pdf,
+app.addHook("onResponse", async () => {
+	if (closing) setImmediate(() => app.server.closeIdleConnections());
 });
-app.addHook("onClose", stopWorker);
+const stopPurge = startPurge(pool);
+const stopWorker = worker(pool, { llm, pdf });
+let closing = false;
+async function shutdown() {
+	if (closing) return;
+	closing = true;
+	// Compose allows four minutes. Leave room for the longest upstream timeout.
+	setTimeout(() => {
+		console.error(JSON.stringify({ event: "shutdown.timeout" }));
+		process.exit(1);
+	}, 220000).unref();
+	// Fastify waits for preClose socket hooks before closing the listener.
+	app.server.close();
+	console.info(JSON.stringify({ event: "shutdown.started" }));
+	await Promise.allSettled([stopWorker(), stopPurge(), app.close()]).then(
+		(results) => {
+			if (results.some((result) => result.status === "rejected"))
+				process.exitCode = 1;
+		},
+	);
+	await pool.end();
+}
 for (const signal of ["SIGINT", "SIGTERM"])
-	process.once(signal, () => app.close());
+	process.on(signal, () =>
+		shutdown().catch(() => {
+			process.exitCode = 1;
+		}),
+	);
 await app.listen({ host: "0.0.0.0", port: Number(process.env.PORT ?? 3000) });
+console.info(
+	JSON.stringify({
+		event: "listening",
+		port: app.addresses().find((a) => typeof a !== "string")?.port,
+	}),
+);

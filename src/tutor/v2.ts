@@ -22,14 +22,18 @@ export function frontend(app: FastifyInstance, options: Options) {
 	});
 	const live = new Map<string, () => void>();
 	const pending = new Map<string, Promise<void>>();
-	const shutdown = new AbortController();
+	let draining = false;
+	const commandsInFlight = new Set<Promise<void>>();
 	wss.on("headers", (headers, req) =>
 		headers.push("x-request-id: " + req.headers["x-request-id"]),
 	);
 	app.addHook("preClose", async () => {
-		shutdown.abort();
-		for (const ws of wss.clients) ws.terminate();
-		await Promise.allSettled(pending.values());
+		draining = true;
+		await Promise.allSettled(commandsInFlight);
+		for (const ws of wss.clients) {
+			ws.close(1012);
+			setTimeout(() => ws.terminate(), 500).unref();
+		}
 	});
 	app.server.on("upgrade", (req, socket, head) => {
 		const started = performance.now();
@@ -37,7 +41,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 		const origin = req.headers.origin;
 		const allowed = process.env.TUTOR_ORIGINS?.split(",").filter(Boolean) ?? [];
 		if (
-			shutdown.signal.aborted ||
+			draining ||
 			!req.headers["sec-websocket-protocol"]?.split(/, */).includes(protocol) ||
 			(origin &&
 				!(
@@ -325,7 +329,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 					turn,
 					utterance,
 					request_id,
-					AbortSignal.any([shutdown.signal, AbortSignal.timeout(120000)]),
+					AbortSignal.timeout(120000),
 					send,
 				);
 				pending.set(id, work);
@@ -349,14 +353,19 @@ export function frontend(app: FastifyInstance, options: Options) {
 						}
 					} catch {}
 				}
-				chain = chain
+				if (draining) return;
+				const work: Promise<void> = chain
 					.then(async () => {
-						if (ws.readyState === WebSocket.OPEN) await handle(raw);
+						if (!draining && ws.readyState === WebSocket.OPEN)
+							await handle(raw);
 					})
 					.catch(() => error("internal_error", 4500))
 					.finally(() => {
+						commandsInFlight.delete(work);
 						queued--;
 					});
+				commandsInFlight.add(work);
+				chain = work;
 			});
 		});
 	});
