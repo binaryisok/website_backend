@@ -1,0 +1,36 @@
+{
+  "name": "website_backend",
+  "version": "1.0.0",
+  "description": "Only public surface: /v1 REST + tutor WebSocket, auth, domain data, jobs. Owns Postgres migrations, the OpenAPI contract and deploy/. Source: TotalEducationn/website_backend (read-only).",
+  "scripts": {
+    "test": "tsx --test --test-concurrency=1 test/*.test.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint src test",
+    "format": "biome format --write src test",
+    "openapi": "tsx src/openapi.ts",
+    "check": "npm run lint && biome format src test && npm run typecheck && npm test && npm run build",
+    "start": "node dist/src/server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/binaryisok/website_backend.git"
+  },
+  "bugs": {
+    "url": "https://github.com/binaryisok/website_backend/issues"
+  },
+  "homepage": "https://github.com/binaryisok/website_backend#readme",
+  "type": "module",
+  "dependencies": {
+    "@fastify/swagger": "^9.10.0",
+    "fastify": "^5.12.10"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^22.20.8",
+    "ajv": "^8.21.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  },
+  "private": true
+}

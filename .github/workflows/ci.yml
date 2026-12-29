@@ -1,0 +1,26 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: docker build -t study-api .
+      - name: Gate breaking changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git cat-file -e "$BASE:openapi.json" 2>/dev/null; then
+            git show "$BASE:openapi.json" > baseline.json
+            docker run --rm -v "$PWD:/spec:ro" tufin/oasdiff breaking /spec/baseline.json /spec/openapi.json --fail-on ERR
+          fi
