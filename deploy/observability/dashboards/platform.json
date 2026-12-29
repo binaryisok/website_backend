@@ -1,0 +1,1044 @@
+{
+	"uid": "jee-platform-services",
+	"title": "JEE platform services",
+	"description": "Queries match the metrics emitted by website_backend, llm_orchestration and pdf_katex, scraped by deploy/observability/prometheus.yml.",
+	"tags": [
+		"jee",
+		"platform"
+	],
+	"editable": true,
+	"graphTooltip": 1,
+	"schemaVersion": 41,
+	"version": 1,
+	"refresh": "30s",
+	"time": {
+		"from": "now-6h",
+		"to": "now"
+	},
+	"timepicker": {},
+	"timezone": "browser",
+	"annotations": {
+		"list": []
+	},
+	"links": [],
+	"templating": {
+		"list": [
+			{
+				"name": "datasource",
+				"label": "Data source",
+				"type": "datasource",
+				"query": "prometheus",
+				"current": {},
+				"hide": 0,
+				"refresh": 1,
+				"regex": "",
+				"options": []
+			}
+		]
+	},
+	"panels": [
+		{
+			"type": "row",
+			"id": 1,
+			"title": "Scrape targets",
+			"collapsed": false,
+			"gridPos": {
+				"h": 1,
+				"w": 24,
+				"x": 0,
+				"y": 0
+			},
+			"panels": []
+		},
+		{
+			"type": "stat",
+			"id": 2,
+			"title": "Targets up",
+			"description": "1 when the last scrape of the job succeeded.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 4,
+				"w": 24,
+				"x": 0,
+				"y": 1
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "none"
+				},
+				"overrides": []
+			},
+			"options": {
+				"reduceOptions": {
+					"calcs": [
+						"lastNotNull"
+					],
+					"fields": "",
+					"values": false
+				},
+				"colorMode": "value",
+				"graphMode": "area"
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum by (job) (up{job=~\"website_backend|llm_orchestration|pdf_katex\"})",
+					"legendFormat": "{{job}}"
+				}
+			]
+		},
+		{
+			"type": "row",
+			"id": 3,
+			"title": "website_backend",
+			"collapsed": false,
+			"gridPos": {
+				"h": 1,
+				"w": 24,
+				"x": 0,
+				"y": 5
+			},
+			"panels": []
+		},
+		{
+			"type": "stat",
+			"id": 4,
+			"title": "Requests per second",
+			"description": "All completed HTTP requests, including /metrics and health checks.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 4,
+				"w": 6,
+				"x": 0,
+				"y": 6
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "reqps"
+				},
+				"overrides": []
+			},
+			"options": {
+				"reduceOptions": {
+					"calcs": [
+						"lastNotNull"
+					],
+					"fields": "",
+					"values": false
+				},
+				"colorMode": "value",
+				"graphMode": "area"
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum(rate(http_requests_total{job=\"website_backend\"}[$__rate_interval]))",
+					"legendFormat": "requests"
+				}
+			]
+		},
+		{
+			"type": "stat",
+			"id": 5,
+			"title": "5xx ratio",
+			"description": "Share of responses with a 5xx status.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 4,
+				"w": 6,
+				"x": 6,
+				"y": 6
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "percentunit"
+				},
+				"overrides": []
+			},
+			"options": {
+				"reduceOptions": {
+					"calcs": [
+						"lastNotNull"
+					],
+					"fields": "",
+					"values": false
+				},
+				"colorMode": "value",
+				"graphMode": "area"
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "(sum(rate(http_requests_total{job=\"website_backend\",outcome=\"5xx\"}[$__rate_interval])) or vector(0)) / sum(rate(http_requests_total{job=\"website_backend\"}[$__rate_interval]))",
+					"legendFormat": "5xx"
+				}
+			]
+		},
+		{
+			"type": "stat",
+			"id": 6,
+			"title": "Claimable jobs",
+			"description": "job_queue_depth counts claimable jobs across replicas, so the panel takes the maximum across instances.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 4,
+				"w": 6,
+				"x": 12,
+				"y": 6
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "none"
+				},
+				"overrides": []
+			},
+			"options": {
+				"reduceOptions": {
+					"calcs": [
+						"lastNotNull"
+					],
+					"fields": "",
+					"values": false
+				},
+				"colorMode": "value",
+				"graphMode": "area"
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "max(job_queue_depth{job=\"website_backend\"})",
+					"legendFormat": "queue"
+				}
+			]
+		},
+		{
+			"type": "stat",
+			"id": 7,
+			"title": "p95 latency",
+			"description": "95th percentile response time over all routes.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 4,
+				"w": 6,
+				"x": 18,
+				"y": 6
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "s"
+				},
+				"overrides": []
+			},
+			"options": {
+				"reduceOptions": {
+					"calcs": [
+						"lastNotNull"
+					],
+					"fields": "",
+					"values": false
+				},
+				"colorMode": "value",
+				"graphMode": "area"
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"website_backend\"}[$__rate_interval])))",
+					"legendFormat": "p95"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 8,
+			"title": "Requests by status class",
+			"description": "",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 8,
+				"x": 0,
+				"y": 10
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "reqps"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum by (outcome) (rate(http_requests_total{job=\"website_backend\"}[$__rate_interval]))",
+					"legendFormat": "{{outcome}}"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 9,
+			"title": "Requests by route",
+			"description": "Route templates only; unmatched paths share the route label \"unmatched\".",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 8,
+				"x": 8,
+				"y": 10
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "reqps"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum by (method, route) (rate(http_requests_total{job=\"website_backend\"}[$__rate_interval]))",
+					"legendFormat": "{{method}} {{route}}"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 10,
+			"title": "p95 latency by route",
+			"description": "",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 8,
+				"x": 16,
+				"y": 10
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "s"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{job=\"website_backend\"}[$__rate_interval])))",
+					"legendFormat": "{{route}}"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 11,
+			"title": "Job failures and quota denials",
+			"description": "Counters are local to each process, so the panel sums across instances.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 8,
+				"x": 0,
+				"y": 18
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "ops"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum(rate(job_failures_total{job=\"website_backend\"}[$__rate_interval]))",
+					"legendFormat": "jobs failed"
+				},
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "B",
+					"expr": "sum(rate(budget_rejections_total{job=\"website_backend\"}[$__rate_interval]))",
+					"legendFormat": "quota denials"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 12,
+			"title": "Notification delivery",
+			"description": "Outbox deliveries accepted by the receiver and failed attempts.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 8,
+				"x": 8,
+				"y": 18
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "ops"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum(rate(notifications_delivered_total{job=\"website_backend\"}[$__rate_interval]))",
+					"legendFormat": "delivered"
+				},
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "B",
+					"expr": "sum(rate(notification_failures_total{job=\"website_backend\"}[$__rate_interval]))",
+					"legendFormat": "failed attempts"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 13,
+			"title": "Purged per hour",
+			"description": "Accounts erased by the 30-day purge and expired jobs and media removed by retention.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 8,
+				"x": 16,
+				"y": 18
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "none"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum(increase(accounts_purged_total{job=\"website_backend\"}[1h]))",
+					"legendFormat": "accounts"
+				},
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "B",
+					"expr": "sum(increase(artifacts_purged_total{job=\"website_backend\"}[1h]))",
+					"legendFormat": "artifacts"
+				}
+			]
+		},
+		{
+			"type": "row",
+			"id": 14,
+			"title": "llm_orchestration",
+			"collapsed": false,
+			"gridPos": {
+				"h": 1,
+				"w": 24,
+				"x": 0,
+				"y": 26
+			},
+			"panels": []
+		},
+		{
+			"type": "stat",
+			"id": 15,
+			"title": "Requests per second",
+			"description": "HTTP requests and socket sessions, excluding /metrics.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 4,
+				"w": 8,
+				"x": 0,
+				"y": 27
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "reqps"
+				},
+				"overrides": []
+			},
+			"options": {
+				"reduceOptions": {
+					"calcs": [
+						"lastNotNull"
+					],
+					"fields": "",
+					"values": false
+				},
+				"colorMode": "value",
+				"graphMode": "area"
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum(rate(llm_requests_total{job=\"llm_orchestration\"}[$__rate_interval]))",
+					"legendFormat": "requests"
+				}
+			]
+		},
+		{
+			"type": "stat",
+			"id": 16,
+			"title": "HTTP 5xx ratio",
+			"description": "outcome holds the HTTP status code for protocol=\"http\".",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 4,
+				"w": 8,
+				"x": 8,
+				"y": 27
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "percentunit"
+				},
+				"overrides": []
+			},
+			"options": {
+				"reduceOptions": {
+					"calcs": [
+						"lastNotNull"
+					],
+					"fields": "",
+					"values": false
+				},
+				"colorMode": "value",
+				"graphMode": "area"
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "(sum(rate(llm_requests_total{job=\"llm_orchestration\",protocol=\"http\",outcome=~\"5..\"}[$__rate_interval])) or vector(0)) / sum(rate(llm_requests_total{job=\"llm_orchestration\",protocol=\"http\"}[$__rate_interval]))",
+					"legendFormat": "5xx"
+				}
+			]
+		},
+		{
+			"type": "stat",
+			"id": 17,
+			"title": "Active provider streams",
+			"description": "In-flight provider streams, including connection and retries.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 4,
+				"w": 8,
+				"x": 16,
+				"y": 27
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "none"
+				},
+				"overrides": []
+			},
+			"options": {
+				"reduceOptions": {
+					"calcs": [
+						"lastNotNull"
+					],
+					"fields": "",
+					"values": false
+				},
+				"colorMode": "value",
+				"graphMode": "area"
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum(llm_active_streams{job=\"llm_orchestration\"})",
+					"legendFormat": "streams"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 18,
+			"title": "Requests by protocol and outcome",
+			"description": "outcome is the HTTP status, or accepted and the close code for sockets.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 12,
+				"x": 0,
+				"y": 31
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "reqps"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum by (protocol, outcome) (rate(llm_requests_total{job=\"llm_orchestration\"}[$__rate_interval]))",
+					"legendFormat": "{{protocol}} {{outcome}}"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 19,
+			"title": "p95 duration by protocol",
+			"description": "HTTP request time, or socket session lifetime.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 12,
+				"x": 12,
+				"y": 31
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "s"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "histogram_quantile(0.95, sum by (le, protocol) (rate(llm_request_duration_seconds_bucket{job=\"llm_orchestration\"}[$__rate_interval])))",
+					"legendFormat": "{{protocol}}"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 20,
+			"title": "Provider errors by code",
+			"description": "Terminal provider failures. Empty until the first failure.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 12,
+				"x": 0,
+				"y": 39
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "ops"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum by (code) (rate(llm_provider_errors_total{job=\"llm_orchestration\"}[$__rate_interval]))",
+					"legendFormat": "{{code}}"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 21,
+			"title": "Budget rejections by limit",
+			"description": "Rejected ledger admissions by limit. Empty until the first rejection.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 12,
+				"x": 12,
+				"y": 39
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "ops"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum by (metric) (rate(llm_budget_rejections_total{job=\"llm_orchestration\"}[$__rate_interval]))",
+					"legendFormat": "{{metric}}"
+				}
+			]
+		},
+		{
+			"type": "row",
+			"id": 22,
+			"title": "pdf_katex",
+			"collapsed": false,
+			"gridPos": {
+				"h": 1,
+				"w": 24,
+				"x": 0,
+				"y": 47
+			},
+			"panels": []
+		},
+		{
+			"type": "timeseries",
+			"id": 23,
+			"title": "Renders by status",
+			"description": "",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 8,
+				"x": 0,
+				"y": 48
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "ops"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum by (status) (rate(pdf_renders_total{job=\"pdf_katex\"}[$__rate_interval]))",
+					"legendFormat": "{{status}}"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 24,
+			"title": "Render queue depth",
+			"description": "Renders waiting for a browser page.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 8,
+				"x": 8,
+				"y": 48
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "none"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum(pdf_render_queue_depth{job=\"pdf_katex\"})",
+					"legendFormat": "queued"
+				}
+			]
+		},
+		{
+			"type": "timeseries",
+			"id": 25,
+			"title": "Browser pool use",
+			"description": "Active renders over pool capacity.",
+			"datasource": {
+				"type": "prometheus",
+				"uid": "${datasource}"
+			},
+			"gridPos": {
+				"h": 8,
+				"w": 8,
+				"x": 16,
+				"y": 48
+			},
+			"fieldConfig": {
+				"defaults": {
+					"unit": "percentunit"
+				},
+				"overrides": []
+			},
+			"options": {
+				"legend": {
+					"displayMode": "list",
+					"placement": "bottom",
+					"showLegend": true
+				},
+				"tooltip": {
+					"mode": "multi",
+					"sort": "desc"
+				}
+			},
+			"targets": [
+				{
+					"datasource": {
+						"type": "prometheus",
+						"uid": "${datasource}"
+					},
+					"refId": "A",
+					"expr": "sum(pdf_render_active{job=\"pdf_katex\"}) / sum(pdf_render_capacity{job=\"pdf_katex\"})",
+					"legendFormat": "in use"
+				}
+			]
+		}
+	]
+}

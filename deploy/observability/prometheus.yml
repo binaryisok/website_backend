@@ -1,0 +1,33 @@
+# Prometheus scrape configuration for the platform services.
+# Targets are the Compose service names and container ports of deploy/platform/stack/docker-compose.yml,
+# so Prometheus must run on the stack's internal network. /metrics is unauthenticated on every service:
+# never route it through public ingress.
+# The job names are part of the contract: every query in dashboards/platform.json selects on them.
+# Check this file and the dashboard against a running stack with deploy/observability/verify.sh.
+
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Fastify + prom-client (src/metrics.ts): http_requests_total, http_request_duration_seconds,
+  # job_queue_depth and the worker counters.
+  - job_name: website_backend
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["website_backend:8080"]
+
+  # FastAPI + prometheus_client (llm_orchestration app/metrics.py): llm_requests_total,
+  # llm_request_duration_seconds, llm_active_streams, llm_provider_errors_total, llm_budget_rejections_total.
+  - job_name: llm_orchestration
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["llm_orchestration:8000"]
+
+  # Express renderer (pdf_katex src/app.ts): pdf_renders_total, pdf_render_queue_depth,
+  # pdf_render_active, pdf_render_capacity.
+  - job_name: pdf_katex
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["pdf_katex:3001"]
