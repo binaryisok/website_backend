@@ -14,6 +14,8 @@ import { recoveryRoutes } from "./recovery.js";
 import { selfServiceRoutes } from "./self-service.js";
 import { statusRoute, type StatusOptions } from "./status.js";
 import Fastify from "fastify";
+import type { Tracer } from "@opentelemetry/api";
+import { tracing } from "./tracing.js";
 import swagger from "@fastify/swagger";
 import { errors } from "./errors.js";
 import { gateway, type Options } from "./tutor/transport.js";
@@ -29,11 +31,13 @@ export function buildApp({
 	secret,
 	pdf,
 	status,
+	tracer,
 	...options
 }: Omit<Options, "access"> & {
 	secret: string;
 	pdf?: { url: string };
 	status?: Pick<StatusOptions, "limit" | "cacheMs">;
+	tracer?: Tracer;
 }) {
 	const app = Fastify({
 		requestIdHeader: false,
@@ -41,6 +45,7 @@ export function buildApp({
 		ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
 	});
 	app.decorateRequest("accountId", null);
+	if (tracer) tracing(app, tracer);
 	app.addHook("onRequest", async (req, reply) => {
 		reply.header("x-request-id", req.id);
 	});

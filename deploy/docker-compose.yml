@@ -48,6 +48,10 @@ services:
       AWS_SECRET_ACCESS_KEY:
       AWS_SESSION_TOKEN:
       ERASURE_PEPPER:
+      OTEL_TRACES_ENABLED:
+      OTEL_EXPORTER_OTLP_ENDPOINT:
+      OTEL_TRACES_SAMPLER:
+      OTEL_TRACES_SAMPLER_ARG:
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     stop_grace_period: 4m

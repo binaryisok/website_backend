@@ -279,3 +279,25 @@ worker completions and PDF jobs record nothing. Events store no text, audio
 or scores. They appear in the account export, are removed with the account
 and expire after `RETENTION_DAYS`. A `subject_id` can outlive the session or
 job it names.
+
+## Tracing
+
+OpenTelemetry tracing is off by default. Set `OTEL_TRACES_ENABLED=true` to
+export one `SERVER` span per HTTP request over OTLP/HTTP JSON to
+`OTEL_EXPORTER_OTLP_ENDPOINT` (the SDK appends the OTLP traces path, default
+`http://localhost:4318`) or to `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` as given.
+Any value other than `true`, `false` or empty stops the server at startup,
+and `OTEL_SDK_DISABLED=true` turns tracing off. `OTEL_TRACES_SAMPLER`
+accepts `always_on`, `always_off`, `traceidratio` and their `parentbased_`
+forms (default `parentbased_always_on`), with the ratio in
+`OTEL_TRACES_SAMPLER_ARG`. An inbound W3C `traceparent` becomes the parent.
+`service.name` is always `website_backend`.
+
+Spans are named by method and route template (`GET /v1/health`, or only the
+method for unmatched paths) and carry `http.request.method`, `http.route`,
+`url.scheme`, `http.response.status_code`, `app.request_id` (the
+`X-Request-Id` value), `app.error_code` for error envelopes and `error.type`
+for 5xx and aborted requests. They carry no path, query, body, account or
+email. Tutor socket upgrades, database queries, outbound calls and job
+attempts have no spans yet. Shutdown flushes buffered spans after the
+listener drains.

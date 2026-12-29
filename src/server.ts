@@ -7,6 +7,7 @@ import { emailConfig } from "./clients/email.js";
 import { buildApp } from "./app.js";
 import { Pool } from "pg";
 import { erasurePepper } from "./erasure.js";
+import { startTracing } from "./tracing.js";
 const { DATABASE_URL, JWT_SECRET } = process.env;
 if (!DATABASE_URL || !JWT_SECRET)
 	throw new Error("DATABASE_URL and JWT_SECRET required");
@@ -31,7 +32,14 @@ const notify = notifyService(
 	process.env.NOTIFY_HMAC_SECRET,
 );
 const email = emailConfig();
-const app = buildApp({ pool, secret: JWT_SECRET, llm, pdf });
+const telemetry = startTracing();
+const app = buildApp({
+	pool,
+	secret: JWT_SECRET,
+	llm,
+	pdf,
+	tracer: telemetry?.tracer,
+});
 app.addHook("onResponse", async () => {
 	if (closing) setImmediate(() => app.server.closeIdleConnections());
 });
@@ -56,7 +64,12 @@ async function shutdown() {
 		stopNotifier(),
 		stopMailer(),
 		stopPurge(),
-		app.close(),
+		// Flush the last request spans after the listener has drained.
+		app.close().then(() =>
+			telemetry?.provider.shutdown().catch(() => {
+				console.error(JSON.stringify({ event: "tracing.shutdown_failed" }));
+			}),
+		),
 	]).then((results) => {
 		if (results.some((result) => result.status === "rejected"))
 			process.exitCode = 1;
