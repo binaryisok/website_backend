@@ -161,12 +161,33 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 	}
 	app.decorate("resolveSession", resolve);
 
-	app.post<{ Body: Credentials }>(
+	app.post<{ Body: Credentials & { client_surface: "web" | "android" } }>(
 		"/v1/auth/register",
 		{
+			schemaErrorFormatter(issues) {
+				for (const issue of issues) {
+					const field =
+						issue.params.missingProperty ?? issue.instancePath.slice(1);
+					if (field === "age_attested" || field === "client_surface")
+						return fault(
+							422,
+							"BAD_REQUEST",
+							"18+ attestation and client surface required",
+						);
+				}
+				return fault(400, "BAD_REQUEST", "Invalid request");
+			},
 			preHandler: limit,
 			schema: {
-				body: credentials,
+				body: {
+					...credentials,
+					required: [...credentials.required, "age_attested", "client_surface"],
+					properties: {
+						...credentials.properties,
+						age_attested: { type: "boolean", enum: [true] },
+						client_surface: { type: "string", enum: ["web", "android"] },
+					},
+				},
 				response: {
 					201: {
 						type: "object",
@@ -181,8 +202,13 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 			const salt = randomBytes(16);
 			const digest = await hash(request.body.password, salt);
 			await pool.query(
-				"INSERT INTO accounts(email,password_salt,password_hash) VALUES ($1,$2,$3) ON CONFLICT(email) DO NOTHING",
-				[request.body.email.toLowerCase(), salt, digest],
+				"INSERT INTO accounts(email,password_salt,password_hash,age_attested_at,client_surface) VALUES ($1,$2,$3,now(),$4) ON CONFLICT(email) DO NOTHING",
+				[
+					request.body.email.toLowerCase(),
+					salt,
+					digest,
+					request.body.client_surface,
+				],
 			);
 			reply.code(201);
 			return { accepted: true };

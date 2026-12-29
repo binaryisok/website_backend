@@ -1,3 +1,5 @@
 POST /v1/auth/register added the required property `accepted` to the response with the `201` status
 POST /v1/auth/register removed the required property `access_token` from the response with the `201` status
 POST /v1/auth/register removed the required property `refresh_token` from the response with the `201` status
+POST /v1/auth/register added the new required request property `age_attested`
+POST /v1/auth/register added the new required request property `client_surface`

@@ -45,3 +45,16 @@ test("errors match contract without exposing exceptions", async (t) => {
 		assert.ok(!res.body.includes("private"));
 	}
 });
+
+test("liveness stays up while the database is unavailable", async (t) => {
+	const pool = new Pool();
+	await pool.end();
+	const app = buildApp({ pool, secret: randomBytes(32).toString("hex") });
+	t.after(() => app.close());
+	assert.equal((await app.inject("/v1/health")).statusCode, 200);
+	const res = await app.inject("/v1/ready");
+	assert.equal(res.statusCode, 503);
+	assert.ok(
+		new Ajv2020().validate(spec.components.schemas.ApiError, res.json()),
+	);
+});

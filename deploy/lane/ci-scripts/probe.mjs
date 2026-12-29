@@ -21,7 +21,7 @@ async function api(path, status, body, extra) {
 }
 
 const credentials = { email: randomUUID() + "@example.org", password: randomUUID() };
-await api("auth/register", 201, credentials);
+await api("auth/register", 201, { ...credentials, age_attested: true, client_surface: "web" });
 const { access_token } = await api("auth/login", 200, credentials);
 assert.ok(access_token);
 const socket = new WebSocket(origin + "/v1/tutor", { headers });
@@ -54,7 +54,12 @@ try {
   socket.terminate();
 }
 assert.ok(done);
-assert.deepEqual(chunks, ["Answer ", "4"]);
+if (process.argv[3]) {
+  assert.ok(chunks.length > 1);
+  assert.equal(chunks.join(""), process.argv[3]);
+} else {
+  assert.deepEqual(chunks, ["Answer ", "4"]);
+}
 
 headers.authorization = "Bearer " + access_token;
 const job = await api("pdfs", 202, { html: "$2+2=4$" }, { "idempotency-key": randomUUID() });

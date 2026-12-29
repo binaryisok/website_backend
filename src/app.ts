@@ -1,3 +1,4 @@
+import { migrationFiles } from "./db.js";
 import { requestId } from "./request-id.js";
 import { passwordBudget } from "./admission.js";
 import { fault } from "./errors.js";
@@ -53,21 +54,33 @@ export function buildApp({
 
 		gateway(api, { pool, access, ...options });
 		await jobs(api, pool);
-		api.get(
-			"/v1/health",
-			{
-				schema: {
-					response: {
-						200: {
-							type: "object",
-							required: ["status"],
-							properties: { status: { type: "string", enum: ["ok"] } },
-						},
+		const files = await migrationFiles();
+		const probe = {
+			schema: {
+				response: {
+					200: {
+						type: "object",
+						required: ["status"],
+						properties: { status: { type: "string", enum: ["ok"] } },
 					},
 				},
 			},
-			async () => ({ status: "ok" }),
-		);
+		};
+		api.get("/v1/health", probe, async () => ({ status: "ok" }));
+		api.get("/v1/ready", probe, async () => {
+			try {
+				const query = {
+					text: "SELECT name FROM migrations WHERE name = ANY($1::text[])",
+					values: [files],
+					query_timeout: 2000,
+				};
+				const result = await pool.query(query);
+				if (result.rowCount === files.length) return { status: "ok" };
+			} catch {
+				// Keep database details private.
+			}
+			throw fault(503, "INTERNAL_ERROR", "Database not ready");
+		});
 	});
 	return app;
 }

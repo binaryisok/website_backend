@@ -11,14 +11,23 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
-  api:
-    image: ${API_IMAGE:-ghcr.io/binaryisok/website_backend:v1.0.0}
-    restart: unless-stopped
+  migrate:
+    image: &backend ${API_IMAGE:-website-backend:local}
+    command: ["npm", "run", "migrate"]
     depends_on:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?required}@db/postgres
+      DATABASE_URL: &database postgresql://postgres:${POSTGRES_PASSWORD:?required}@db/postgres
+  api:
+    image: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PORT: "3000"
+      DATABASE_URL: *database
       JWT_SECRET: ${JWT_SECRET:?required}
       LLM_URL:
       LLM_HMAC_SECRET:
@@ -29,7 +38,7 @@ services:
       - "127.0.0.1:${PORT:-3000}:3000"
     stop_grace_period: 4m
     healthcheck:
-      test: ["CMD", "node","-e","fetch('http://127.0.0.1:3000/v1/health').then(r=>process.exit(+!r.ok))"]
+      test: ["CMD", "node","-e","fetch('http://127.0.0.1:3000/v1/ready').then(r=>process.exit(+!r.ok))"]
       interval: 5s
       timeout: 3s
       retries: 12

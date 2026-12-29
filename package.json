@@ -10,7 +10,8 @@
     "format": "biome format --write src test",
     "openapi": "tsx src/openapi.ts",
     "check": "npm run lint && biome format src test && npm run typecheck && npm test && npm run build",
-    "start": "node dist/src/server.js"
+    "start": "node dist/src/server.js",
+    "migrate": "node dist/src/migrate.js"
   },
   "repository": {
     "type": "git",

@@ -224,8 +224,13 @@ test("M3 gateway and jobs with signed fake services", {
 			password: randomUUID(),
 		};
 		assert.equal(
-			(await app.inject({ method: "POST", url: "/v1/auth/register", payload }))
-				.statusCode,
+			(
+				await app.inject({
+					method: "POST",
+					url: "/v1/auth/register",
+					payload: { ...payload, age_attested: true, client_surface: "web" },
+				})
+			).statusCode,
 			201,
 		);
 		const token = (

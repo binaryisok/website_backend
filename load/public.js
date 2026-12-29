@@ -53,7 +53,7 @@ export default function () {
 		if (status !== 204) return res.json();
 	}
 	call("health", "health", 200);
-	call("register", "auth/register", 201, credentials);
+	call("register", "auth/register", 201, { ...credentials, age_attested: true, client_surface: "web" });
 	const login = call("login", "auth/login", 200, credentials);
 	token = call("refresh", "auth/refresh", 200, {
 		refresh_token: login.refresh_token,

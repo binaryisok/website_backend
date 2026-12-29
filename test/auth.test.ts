@@ -25,7 +25,7 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 		email: `${randomUUID()}@example.com`,
 		password: randomValue(),
 	};
-	const post = (path: string, payload: Record<string, string>) =>
+	const post = (path: string, payload: Record<string, unknown>) =>
 		app.inject({ method: "POST", url: `/v1/auth/${path}`, payload });
 	const me = (token: string) =>
 		app.inject({
@@ -44,12 +44,25 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 				{ ...account, role: "admin" },
 				{ ...account, plan: "pro" },
 			]) {
-				assert.equal((await post("register", bad)).statusCode, 400);
+				assert.equal(
+					(
+						await post("register", {
+							...bad,
+							age_attested: true,
+							client_surface: "web",
+						})
+					).statusCode,
+					400,
+				);
 			}
 		},
 	);
 
-	const registration = await post("register", account);
+	const registration = await post("register", {
+		...account,
+		age_attested: true,
+		client_surface: "android",
+	});
 	assert.equal(registration.statusCode, 201);
 	assert.deepEqual(registration.json(), { accepted: true });
 	const { access_token, refresh_token } = (await post("login", account)).json<{
@@ -63,6 +76,8 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 			assert.equal(
 				(
 					await post("register", {
+						age_attested: true,
+						client_surface: "web",
 						...account,
 						password: randomValue(),
 						email: account.email.toUpperCase(),
@@ -172,9 +187,58 @@ test("normalized account budget spans IPs and both password endpoints", async (t
 			url: "/v1/auth/" + (i % 2 ? "register" : "login"),
 			payload: {
 				email: i % 2 ? email.toUpperCase() : email,
+				...(i % 2 ? { age_attested: true, client_surface: "android" } : {}),
 				password: randomValue(),
 			},
 		});
 		assert.equal(response.statusCode, i >= 10 ? 429 : i % 2 ? 201 : 401);
 	}
+});
+
+test("registration requires explicit adult attestation and records it once", async (t) => {
+	const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+	const app = buildApp({ pool, secret: randomValue() });
+	t.after(async () => {
+		await app.close();
+		await pool.end();
+	});
+	await migrate(pool);
+	const email = randomUUID() + "@example.org";
+	const register = (fields: object) =>
+		app.inject({
+			method: "POST",
+			url: "/v1/auth/register",
+			payload: { email, password: randomValue(), ...fields },
+		});
+	for (const fields of [
+		{},
+		{ client_surface: "android" },
+		{ age_attested: false, client_surface: "web" },
+		{ age_attested: true, client_surface: "unknown" },
+	]) {
+		assert.equal((await register(fields)).statusCode, 422);
+	}
+	assert.equal(
+		(await register({ age_attested: true, client_surface: "android" }))
+			.statusCode,
+		201,
+	);
+	const read = async () =>
+		(
+			await pool.query(
+				"SELECT age_attested_at,client_surface FROM accounts WHERE email=$1",
+				[email],
+			)
+		).rows[0];
+	const first = await read();
+	assert.ok(first.age_attested_at instanceof Date);
+	assert.equal(first.client_surface, "android");
+	await register({ age_attested: true, client_surface: "web" });
+	assert.deepEqual(await read(), first);
+	await assert.rejects(
+		pool.query("UPDATE accounts SET client_surface='web' WHERE email=$1", [
+			email,
+		]),
+		/immutable/,
+	);
 });

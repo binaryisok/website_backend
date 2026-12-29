@@ -36,7 +36,7 @@ All commands run from `compose/` on the target host. `C="docker compose"` below.
    ```sh
    $C pull website_backend llm_orchestration pdf_katex website_frontend
    ```
-5. Both services migrate on startup. If startup fails, inspect the migration
+5. The website_backend_migrate job precedes the API. Orchestration migrates on startup. If startup fails, inspect the migration
    error before proceeding and follow `rollback.md` for recovery.
 6. **Replace app containers, back to front**, waiting for health each time:
    ```sh
@@ -51,7 +51,7 @@ All commands run from `compose/` on the target host. `C="docker compose"` below.
    schedule production deploys outside peak study hours.
 7. **Verify** (10 minutes):
    - `$C ps` shows every service `healthy`; `minio-init` `exited (0)`.
-   - `curl -fsS http://127.0.0.1:${BACKEND_HOST_PORT:-8080}/v1/health` and the frontend `/health` return 200.
+   - `curl -fsS http://127.0.0.1:${BACKEND_HOST_PORT:-8080}/v1/ready` and the frontend `/health` return 200.
    - Grafana "HTTP" dashboard: 5xx ratio back under 1%, p95 near its pre-deploy level.
    - Grafana "Tutor socket": open sockets recovered to the pre-deploy level within ~2 minutes,
      resume success above 98%.

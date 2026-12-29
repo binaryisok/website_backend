@@ -47,3 +47,20 @@ test("release attaches existing runbook and compose assets", () => {
 	for (const path of assets)
 		if (path !== "image.env") assert(existsSync(path), path);
 });
+
+test("Compose API environment matches the backend template", () => {
+	const template = readFileSync(".env.example", "utf8");
+	const names = Array.from(
+		template.matchAll(/^([A-Z_]+)=/gm),
+		(match) => match[1],
+	).sort();
+	const stack = parse(readFileSync("deploy/docker-compose.yml", "utf8"));
+	assert.deepEqual(Object.keys(stack.services.api.environment).sort(), names);
+	assert.deepEqual(Object.keys(stack.services.migrate.environment), [
+		"DATABASE_URL",
+	]);
+	assert.equal(
+		stack.services.api.depends_on.migrate.condition,
+		"service_completed_successfully",
+	);
+});

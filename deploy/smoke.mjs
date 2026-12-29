@@ -19,9 +19,10 @@ async function request(path, status, body, key) {
 	if (status !== 204) return response.json();
 }
 assert.equal((await request("health", 200)).status, "ok");
+assert.equal((await request("ready", 200)).status, "ok");
 const email = crypto.randomUUID() + "@example.org";
 const credentials = { email, password: crypto.randomUUID() };
-await request("auth/register", 201, credentials);
+await request("auth/register", 201, { ...credentials, age_attested: true, client_surface: "web" });
 token = (await request("auth/login", 200, credentials)).access_token;
 assert.equal((await request("auth/me", 200)).email, email);
 const key = crypto.randomUUID();

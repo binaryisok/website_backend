@@ -19,14 +19,14 @@ format TypeScript and `npm run openapi` after route changes.
 
 Set DATABASE_URL to a dedicated backend PostgreSQL database and JWT_SECRET
 to a randomly generated secret of at least 32 bytes via the environment.
-Run `npm start` after building. Migrations run on startup. PORT defaults to
+After building, run `npm run migrate` followed by `npm start`. PORT defaults to
 3000. See openapi.json for request bodies and response schemas.
 
 ## Account security and migration
 
-POST /v1/auth/register now returns 201 with `{"accepted":true}` for both
+POST /v1/auth/register requires `age_attested: true` and `client_surface` (web or android) alongside email and password. Login takes only email and password. Registration returns 201 with `{"accepted":true}` for both
 new and existing addresses. Clients must use POST /v1/auth/login to obtain
-tokens. The contract check lists the three response field changes in
+tokens. The contract check lists the two required request fields and three response field changes in
 deploy/register-migration.txt. Login and registration share limits of 10
 attempts per normalized email and 100 per IP per minute per API process.
 Reusing a rotated refresh token revokes that login, including the winning

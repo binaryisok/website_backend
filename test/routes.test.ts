@@ -59,6 +59,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		return response.body;
 	}
 	const health = await run("get", "/v1/health", 200);
+	await run("get", "/v1/ready", 200);
 	matches("draft#/components/schemas/Health/properties/status", health.status);
 	await run("get", "/v1/tutor", 426);
 	const credentials = () => ({
@@ -66,9 +67,13 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		password: randomUUID(),
 	});
 	const owner = credentials();
-	await run("post", "/v1/auth/register", 201, { body: owner });
+	await run("post", "/v1/auth/register", 201, {
+		body: { ...owner, age_attested: true, client_surface: "web" },
+	});
 	const peer = credentials();
-	await run("post", "/v1/auth/register", 201, { body: peer });
+	await run("post", "/v1/auth/register", 201, {
+		body: { ...peer, age_attested: true, client_surface: "web" },
+	});
 	const other = (await run("post", "/v1/auth/login", 200, { body: peer }))
 		.access_token;
 	const login = await run("post", "/v1/auth/login", 200, { body: owner });

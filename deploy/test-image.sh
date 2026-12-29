@@ -12,6 +12,7 @@ function smoke_stack() {
 }
 trap 'smoke_stack down -v' EXIT
 smoke_stack up --wait --wait-timeout 90
+smoke_stack run --rm --no-deps migrate
 node deploy/smoke.mjs
 node deploy/drain.mjs "$(smoke_stack ps -q api)"
 echo "SIGTERM drain passed"

@@ -17,7 +17,7 @@ curl -fsS http://127.0.0.1:8080/v1/health
 curl -fsS http://127.0.0.1:3000/health
 ```
 
-The API and orchestration service migrate their own schemas on startup.
+The website_backend_migrate job runs before the API. Orchestration migrates on startup.
 MinIO initialization exits successfully once. Redis, pgvector, MinIO and
 the four apps have health checks. Add `--profile observability` before
 `up` for the optional telemetry stack. Run `docker compose down` to stop
@@ -68,9 +68,9 @@ Worksheet generation is pending. Keep these features disabled at the edge
 until their workers are available.
 
 Authenticate Docker to GHCR with read-only package access. Run
-`study_stack pull && study_stack up -d --wait`. PostgreSQL starts first. The API migrates
-under an advisory lock before listening. Check `study_stack ps` and
-`curl -fsS http://127.0.0.1:3000/v1/health`. Health measures liveness.
+`study_stack pull && study_stack up -d --wait`. PostgreSQL starts first. The migrate job runs
+under an advisory lock before the API starts. Check `study_stack ps` and
+`curl -fsS http://127.0.0.1:3000/v1/health`. Use `/v1/health` for liveness and `/v1/ready` for database and schema readiness.
 Terminate TLS at a local proxy forwarding /v1 and WebSocket upgrades.
 The password budget sees the immediate peer, so a proxy shares its allowance.
 Apply per-client limits there too. Monitor 429s, socket disconnects, oldest
@@ -133,10 +133,10 @@ with the version prefix or explicitly rewrite the external path at the proxy.
 ## Migration verification
 
 For upgrades drain and back up first, then pull and start as above.
-Startup applies outstanding migrations/*.sql in filename order in one
+The one-shot migrate job applies outstanding migrations/*.sql in filename order in one
 transaction. Compare the filenames with the output of
 `study_stack exec -T db psql -U postgres -c 'SELECT * FROM migrations ORDER BY name'`.
-On failure stop the API restart loop, inspect migration errors and correct
+On failure inspect migration errors and correct
 the cause before retrying. Failed transactions roll back automatically.
 Never edit the ledger to bypass a failure.
 

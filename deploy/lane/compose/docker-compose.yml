@@ -158,6 +158,13 @@ services:
     depends_on:
       pdf_katex: { condition: service_healthy }
 
+  website_backend_migrate:
+    image: ${IMAGE_REGISTRY:-jee}/website_backend:${WEBSITE_BACKEND_TAG:-local}
+    command: [npm, run, migrate]
+    env_file: [./env/website_backend.env]
+    depends_on:
+      postgres: { condition: service_healthy }
+
   website_backend:
     <<: *app
     image: ${IMAGE_REGISTRY:-jee}/website_backend:${WEBSITE_BACKEND_TAG:-local}
@@ -168,14 +175,14 @@ services:
     # Must exceed the backend drain timeout so open tutor sockets get a 1012 close and can resume.
     stop_grace_period: ${WEBSITE_BACKEND_STOP_GRACE:-45s}
     depends_on:
-      postgres: { condition: service_healthy }
+      website_backend_migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       minio-init: { condition: service_completed_successfully }
       llm_orchestration: { condition: service_healthy }
       pdf_gateway: { condition: service_started }
       otel-collector: *otel-dep
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 3
