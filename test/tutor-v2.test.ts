@@ -253,4 +253,36 @@ test("v2 frontend voice and text over signed orchestration, transcript history a
 	assert.equal((await third.next("message_end")).message.status, "complete");
 	assert.equal(calls, 3);
 	third.ws.close();
+	const upload = {
+		method: "POST" as const,
+		url: "/v1/tutor/sessions/" + session_id + "/voice",
+		headers: { ...headers, "x-request-id": rid },
+		payload: { client_message_id: randomUUID(), audio_b64: "AQIDBA==" },
+	};
+	assert.equal(
+		(
+			await app.inject({
+				...upload,
+				payload: { ...upload.payload, audio_b64: "A".repeat(2562000) },
+			})
+		).statusCode,
+		413,
+	);
+	const recorded = await app.inject(upload);
+	assert.equal(recorded.statusCode, 200);
+	assert.deepEqual((await app.inject(upload)).json(), recorded.json());
+	assert.equal(calls, 4);
+	for (const id of [end.message.id, recorded.json().message_id]) {
+		const url = history + "/" + id + "/audio";
+		const play = await app.inject({ url, headers });
+		assert.equal(play.statusCode, 200);
+		assert.equal(play.rawPayload.toString("ascii", 0, 4), "RIFF");
+		assert.equal(play.rawPayload.subarray(44).toString("base64"), "AQIDBA==");
+		assert.equal((await app.inject({ url })).statusCode, 401);
+		assert.equal(
+			(await app.inject({ url, headers: { authorization: "Bearer " + other } }))
+				.statusCode,
+			404,
+		);
+	}
 });

@@ -1,3 +1,4 @@
+import { voiceRoutes } from "./tutor/voice.js";
 import { tutorRoutes } from "./tutor/routes.js";
 import { migrationFiles } from "./db.js";
 import { requestId } from "./request-id.js";
@@ -72,6 +73,7 @@ export function buildApp({
 		const access = await auth(api, pool, secret);
 
 		tutorRoutes(api, pool);
+		voiceRoutes(api, { pool, ...options });
 		gateway(api, { pool, access, ...options });
 		await jobs(api, pool);
 		const files = await migrationFiles();

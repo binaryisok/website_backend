@@ -172,3 +172,15 @@ See [internal authentication](docs/internal-auth.md) for the signed wire format.
 Enable private routes in llm_orchestration and configure LLM_HMAC_SECRET
 on both services. Route PDF_URL through pdf_gateway and configure matching
 PDF_HMAC_SECRET values on the gateway and backend.
+
+### Recorded tutor turns
+
+Pro accounts can POST JSON to `/v1/tutor/sessions/{session_id}/voice` with
+a fresh UUID `client_message_id` and `audio_b64` (up to 60 seconds of mono
+16 kHz signed PCM16 little-endian, without a file header). Reuse the UUID
+and bytes on retry. The signed tutor channel sends the recording to
+llm_orchestration. The backend keeps only a fingerprint of the input.
+Read the transcript in session messages and use the returned assistant
+`message_id` with GET `/v1/tutor/sessions/{session_id}/messages/{message_id}/audio`
+for a 24 kHz WAV. Both requests require the owner's bearer token. Playback
+also works for v2 socket replies. Retention removes transcript and audio events.

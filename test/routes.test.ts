@@ -43,6 +43,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		const call = http[method](
 			path
 				.replace("{session_id}", options.id ?? "")
+				.replace("{message_id}", options.id ?? "")
 				.replace("{id}", options.id ?? ""),
 		);
 		if (options.token) call.set("Authorization", `Bearer ${options.token}`);
@@ -106,6 +107,11 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		await run("get", base, 200, { token: bearer }),
 	);
 	const own = { id: created.id, token: bearer };
+	await run("post", sessionPath + "/voice", 403, {
+		...own,
+		body: { client_message_id: randomUUID(), audio_b64: "AQI=" },
+	});
+	await run("get", sessionPath + "/messages/{message_id}/audio", 404, own);
 	matches(
 		"draft#/components/schemas/TutorSession",
 		await run("get", sessionPath, 200, own),
