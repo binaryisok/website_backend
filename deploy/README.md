@@ -31,3 +31,24 @@ For a compatible rollback set API_IMAGE to the previous digest and recreate
 the API. Returning to pre-004 requires restoring the matching backup to a
 fresh volume and switching stacks. Reconcile writes since backup first.
 Never delete the live volume during rollback.
+
+## Release and verification
+
+Run `npm ci` with Node 22. From a green main commit matching package.json
+and CHANGELOG.md, push a version tag such as v1.0.0. The CI release job
+checks ancestry and version, smoke-tests the candidate, pushes to GHCR,
+pulls and checks image identity, then smoke-tests the digest before
+publishing GitHub release assets. If a job fails after push, withhold
+rollout until the release and its image.env exist.
+
+Download the digest with
+`gh release download v1.0.0 -p image.env -D /tmp/study-release`
+into a fresh private directory and export API_IMAGE using the value in
+that file. Verify it names ghcr.io/binaryisok/website_backend at a sha256
+digest. Run `docker pull "$API_IMAGE"` then
+`bash deploy/test-image.sh "$API_IMAGE"` on a test host. It creates a
+random Compose project on loopback port 39101, verifies authentication,
+PostgreSQL writes, job replay and socket readiness, sends SIGTERM and
+removes only its own database. Use the same digest for deployment.
+After cutover check health and confirm login and tutor readiness using a
+designated test account. Check configured upstream services separately.
