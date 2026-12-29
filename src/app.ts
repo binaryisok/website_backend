@@ -1,3 +1,4 @@
+import { analyticsRoutes } from "./analytics.js";
 import { metrics } from "./metrics.js";
 import { usageRoute } from "./usage.js";
 import { voiceRoutes } from "./tutor/voice.js";
@@ -93,6 +94,7 @@ export function buildApp({
 		voiceRoutes(api, { pool, ...options });
 		gateway(api, { pool, access, ...options });
 		usageRoute(api, { pool, ...options });
+		analyticsRoutes(api, pool);
 		await jobs(api, pool, options.llm);
 		const files = await migrationFiles();
 		const probe = {

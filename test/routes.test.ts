@@ -168,6 +168,12 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		await run("get", read, 404, { token, id: independent.id });
 		assert.deepEqual(await run("post", path, 202, { token, key, body }), job);
 	}
+	const analytics = await run("get", "/v1/analytics/events", 200, { token });
+	assert.deepEqual(
+		analytics.items.map((event: { name: string }) => event.name),
+		["grading.requested", "worksheet.requested"],
+	);
+	await run("get", "/v1/analytics/events", 401);
 	await run("get", "/v1/account/export", 401);
 	await run("delete", "/v1/account", 401);
 	const conversation = randomUUID();
@@ -210,6 +216,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	assert(!JSON.stringify(peerData).includes(render.job_id));
 	assert(!JSON.stringify(data).includes("fingerprint"));
 	assert.equal(data.usage[0].turns, 1);
+	assert.equal(data.analytics.length, 2);
 	assert(!JSON.stringify(data).includes("refresh_id"));
 	assert.equal(data.account.email, owner.email);
 	assert(!JSON.stringify(data).includes("password"));
@@ -273,7 +280,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	const audit = await pool.query(
 		"SELECT rows_removed,objects_removed FROM deletion_audit",
 	);
-	assert.deepEqual(audit.rows, [{ rows_removed: "11", objects_removed: "0" }]);
+	assert.deepEqual(audit.rows, [{ rows_removed: "13", objects_removed: "0" }]);
 	assert.equal(
 		(await pool.query("SELECT FROM accounts WHERE id=$1", [ownerId])).rowCount,
 		0,

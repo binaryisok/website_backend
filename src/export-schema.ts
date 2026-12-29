@@ -70,6 +70,16 @@ export const snapshot = T.Object(
 			},
 		),
 		usage: T.Array(T.Object({ day: time, turns: integer })),
+		analytics: T.Array(
+			T.Object({
+				id,
+				name: text,
+				subject_id: id,
+				outcome: T.Union([text, T.Null()]),
+				created_at: time,
+			}),
+			{ description: "Product events, oldest first." },
+		),
 	},
 	{
 		headers: {

@@ -127,6 +127,10 @@ ON CONFLICT(account_id,day) DO UPDATE SET turns=tutor_usage.turns+1 WHERE tutor_
 			rejected.inc();
 			return "QUOTA";
 		}
+		await db.query(
+			"INSERT INTO analytics_events(account_id,name,subject_id) VALUES($1,$2,$3)",
+			[account, turn.type === "voice" ? "voice.turn" : "tutor.turn", id],
+		);
 		if (v2?.userMessage) {
 			await db.query(
 				"UPDATE tutor_conversations SET last_event_id=last_event_id+1,updated_at=now() WHERE id=$1",

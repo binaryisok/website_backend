@@ -36,7 +36,7 @@ GET /v1/account/export streams a JSON snapshot of the signed-in user's
 profile as a no-store `account.json` attachment. The snapshot contains
 `account` (including registration attestation), sign-in `sessions`, tutor
 `conversations`, `turns`, `events` (including transcript and audio frames),
-`usage`, and `jobs` with requests and results. Match `render_references[].job_id`
+`usage`, `analytics` events, and `jobs` with requests and results. Match `render_references[].job_id`
 to `jobs[].id` for render inputs and completed `result.pdf_base64` data.
 Passwords, token material, fingerprints and worker leases are excluded.
 DELETE /v1/account
@@ -67,7 +67,8 @@ The worker checks every minute and runs artifact deletion once per 24 hours.
 `RETENTION_DAYS` defaults to 90. It deletes expired jobs including inputs,
 results and queued work, plus tutor transcripts and output audio. Text chat
 survives until session or account deletion. The content-free `retention_audit`
-table stores counts by type. Account erasure uses its own 30-day deadline.
+table stores counts by type. Expired analytics events are deleted too and
+counted as `analytics_event`. Account erasure uses its own 30-day deadline.
 
 ## Frontend tutor WebSocket
 
@@ -200,3 +201,25 @@ daily UTC admission policy. The backend checks both minute limits before
 new free tutor turns and grading submissions. Replays incur no new charge.
 The orchestrator enforces final reservations across concurrent callers.
 A failed usage read returns 503 and blocks new free model work.
+
+### Account analytics events
+
+GET `/v1/analytics/events` returns the signed-in account's product events,
+newest first, with the same `cursor` and `limit` paging as session lists
+(default 20, maximum 100). Filter with `name`. The server records every event
+in the same transaction as the action it describes. Clients cannot write them.
+
+| Event | Recorded when | `subject_id` | `outcome` |
+| --- | --- | --- | --- |
+| `tutor.turn` | A new text turn is admitted against the daily quota (v1 or v2 socket) | Tutor session | null |
+| `voice.turn` | A new voice turn is admitted (socket utterance or REST recorded turn) | Tutor session | null |
+| `worksheet.requested` | POST /v1/jobs creates a job | Job | null |
+| `worksheet.finished` | A worker lease finishes the job | Job | `succeeded` or `failed` |
+| `grading.requested` | POST /v1/evaluations creates a job | Job | null |
+| `grading.finished` | A worker lease finishes the job | Job | `succeeded` or `failed` |
+
+Idempotency-Key and `client_message_id` replays, quota rejections, stale
+worker completions and PDF jobs record nothing. Events store no text, audio
+or scores. They appear in the account export, are removed with the account
+and expire after `RETENTION_DAYS`. A `subject_id` can outlive the session or
+job it names.

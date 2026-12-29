@@ -2,6 +2,7 @@ import { failures, rejected } from "./metrics.js";
 import { capacity, transaction } from "./admission.js";
 import { fault } from "./errors.js";
 import type { Pool } from "pg";
+import { jobEvent } from "./analytics.js";
 
 export type Worksheet = {
 	kind: "worksheet";
@@ -58,6 +59,10 @@ export async function enqueue(
             RETURNING id,request->>'kind' AS kind,status
         ), scheduled AS (
             INSERT INTO job_queue(job_id,kind,request_id) SELECT id,kind,$4 FROM created
+        ), tracked AS (
+            INSERT INTO analytics_events(account_id,name,subject_id)
+            SELECT $1,${jobEvent("kind")}||'.requested',id FROM created
+            WHERE ${jobEvent("kind")} IS NOT NULL
         )
         SELECT * FROM created`,
 			[...values, requestId],
@@ -123,8 +128,15 @@ export async function finish(
             DELETE FROM job_queue
             WHERE job_id=$1 AND lease_id=$2 AND available_at>clock_timestamp()
             RETURNING job_id
+        ), updated AS (
+            UPDATE jobs SET status=$3,result=$4 FROM completed WHERE jobs.id=completed.job_id
+            RETURNING jobs.id,jobs.account_id,jobs.request->>'kind' AS kind
+        ), tracked AS (
+            INSERT INTO analytics_events(account_id,name,subject_id,outcome)
+            SELECT account_id,${jobEvent("kind")}||'.finished',id,$3::text FROM updated
+            WHERE ${jobEvent("kind")} IS NOT NULL
         )
-        UPDATE jobs SET status=$3,result=$4 FROM completed WHERE jobs.id=completed.job_id`,
+        SELECT id FROM updated`,
 		[claim.id, claim.lease_id, status, output],
 	);
 	if (status === "failed" && result.rowCount === 1) failures.inc();

@@ -906,7 +906,8 @@
                     "conversations",
                     "turns",
                     "events",
-                    "usage"
+                    "usage",
+                    "analytics"
                   ],
                   "properties": {
                     "account": {
@@ -1211,6 +1212,47 @@
                           },
                           "turns": {
                             "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "analytics": {
+                      "description": "Product events, oldest first.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "subject_id",
+                          "outcome",
+                          "created_at"
+                        ],
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "subject_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
                           }
                         }
                       }
@@ -1306,7 +1348,8 @@
                     "conversations",
                     "turns",
                     "events",
-                    "usage"
+                    "usage",
+                    "analytics"
                   ],
                   "properties": {
                     "account": {
@@ -1611,6 +1654,47 @@
                           },
                           "turns": {
                             "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "analytics": {
+                      "description": "Product events, oldest first.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "subject_id",
+                          "outcome",
+                          "created_at"
+                        ],
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "subject_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
                           }
                         }
                       }
@@ -3142,6 +3226,186 @@
             }
           },
           "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analytics/events": {
+      "get": {
+        "operationId": "listAnalyticsEvents",
+        "description": "Signed-in account's product events, newest first. The server records them; clients cannot write them. tutor.turn and voice.turn are recorded once when a new text or voice turn is admitted against the daily quota, including REST recorded turns. worksheet.requested and grading.requested are recorded once when a job is created, not on Idempotency-Key replays. *.finished events carry the terminal outcome. Events hold no content, are deleted with the account and expire after the retention period.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "description": "Opaque cursor from page.next_cursor."
+          },
+          {
+            "schema": {
+              "pattern": "^([1-9][0-9]?|100)$",
+              "type": "string"
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "Page size from 1 to 100. Defaults to 20."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tutor.turn",
+                "voice.turn",
+                "worksheet.requested",
+                "worksheet.finished",
+                "grading.requested",
+                "grading.finished"
+              ]
+            },
+            "in": "query",
+            "name": "name",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "page"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "subject_id",
+                          "outcome",
+                          "created_at"
+                        ],
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string",
+                            "enum": [
+                              "tutor.turn",
+                              "voice.turn",
+                              "worksheet.requested",
+                              "worksheet.finished",
+                              "grading.requested",
+                              "grading.finished"
+                            ]
+                          },
+                          "subject_id": {
+                            "format": "uuid",
+                            "description": "Job ID for worksheet and grading events, tutor session ID for turns. The resource may since have expired or been deleted.",
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "description": "Set on *.finished events only.",
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "succeeded"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "failed"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "page": {
+                      "type": "object",
+                      "required": [
+                        "has_more"
+                      ],
+                      "properties": {
+                        "has_more": {
+                          "type": "boolean"
+                        },
+                        "next_cursor": {
+                          "description": "Present only when has_more is true.",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
             "description": "Default Response",
             "content": {
               "application/json": {

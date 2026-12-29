@@ -18,6 +18,8 @@ const collections = {
 	events:
 		"SELECT conversation_id,event_id,response,e.created_at FROM tutor_events e JOIN tutor_conversations ON conversation_id=id WHERE account_id=$1 ORDER BY conversation_id,event_id",
 	usage: "SELECT day,turns FROM tutor_usage WHERE account_id=$1",
+	analytics:
+		"SELECT id,name,subject_id,outcome,created_at FROM analytics_events WHERE account_id=$1 ORDER BY created_at,id",
 };
 
 async function* exportData(pool: Pool, id: string) {

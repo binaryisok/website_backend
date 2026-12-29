@@ -20,6 +20,7 @@ export async function purgeAccount(pool: Pool) {
 			"DELETE FROM tutor_events WHERE conversation_id IN (SELECT id FROM tutor_conversations WHERE account_id=$1)",
 			...[
 				"sessions",
+				"analytics_events",
 				"jobs",
 				"tutor_usage",
 				"tutor_turns",

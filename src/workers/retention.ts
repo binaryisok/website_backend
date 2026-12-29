@@ -39,9 +39,13 @@ export async function purgeArtifacts(
    DELETE FROM tutor_events WHERE created_at<now()-make_interval(days=>$1)
      AND response->>'type' IN ('audio','audio_chunk','transcript')
    RETURNING response->>'type' AS kind
+ ), expired_analytics AS (
+   DELETE FROM analytics_events WHERE created_at<now()-make_interval(days=>$1)
+   RETURNING 'analytics_event' AS kind
  ), totals AS (
    SELECT kind,count(*) AS removed FROM (
      SELECT kind FROM expired_jobs UNION ALL SELECT kind FROM expired_media
+     UNION ALL SELECT kind FROM expired_analytics
    ) deleted GROUP BY kind
  )
  INSERT INTO retention_audit(retention_days,counts)
