@@ -80,3 +80,12 @@ change and version incompatible changes. Limit pool and worker concurrency,
 monitor lease expiry and pass stable job IDs downstream for at-least-once
 delivery. Bound socket backlogs and test reconnects. Benchmark vector indexes
 on representative papers before launch. Keep modules below about 600 lines.
+
+## December 29 delivery
+
+1. Verified empty PostgreSQL template0 migration, attested registration (201),
+   login (200) and authenticated profile lookup in test/fresh.test.ts.
+2. Next, verify uniform sign-in failures and request correlation.
+3. Extend the existing /v1/tutor gateway with frontend session and voice support.
+4. Implement missing daily artifact retention and exercise account grace and purge.
+5. Check published OpenAPI and document deployed behavior.
