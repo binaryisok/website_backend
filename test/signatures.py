@@ -1,3 +1,4 @@
+from uuid import uuid4
 import asyncio
 import json
 import runpy
@@ -31,7 +32,7 @@ async def exercise(frame):
             return {"type": "http.request", "body": body}
 
         scope = dict(type="websocket" if ws else "http", path=frame["path"],
-                     raw_path=frame["path"].encode(), headers=headers, query_string=b"")
+                     raw_path=frame["path"].encode(), headers=list(headers.items()), query_string=b"")
         if not ws:
             scope["method"] = method
         await app(scope, receive, send)
@@ -40,6 +41,8 @@ async def exercise(frame):
     headers = {k.encode(): v.encode() for k, v in frame["headers"].items()}
     assert await request({}) == rejected
     assert await request({**headers, b"x-signature": b"invalid"}) == rejected
+    assert await request({**headers, b"authorization": b""}) == rejected
+    assert await request({**headers, b"x-user-id": str(uuid4()).encode()}) == rejected
     assert await request(headers) == "accepted"
     assert await request(headers) == rejected
 

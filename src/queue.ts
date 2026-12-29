@@ -72,6 +72,7 @@ export async function lookup(pool: Pool, account: string, id: string) {
 }
 
 type Claim = {
+	account_id: string;
 	request_id: string | null;
 	id: string;
 	lease_id: string;
@@ -101,7 +102,7 @@ export async function claim(
             RETURNING job_queue.job_id,lease_id,request_id
         )
         UPDATE jobs SET status='running' FROM leased WHERE jobs.id=leased.job_id
-        RETURNING jobs.id,leased.lease_id,leased.request_id,jobs.request`,
+        RETURNING jobs.id,jobs.account_id,leased.lease_id,leased.request_id,jobs.request`,
 		[validateLease(seconds), kinds],
 	);
 	return result.rows[0];

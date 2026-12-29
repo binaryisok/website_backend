@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -56,5 +56,54 @@ test("liveness stays up while the database is unavailable", async (t) => {
 	assert.equal(res.statusCode, 503);
 	assert.ok(
 		new Ajv2020().validate(spec.components.schemas.ApiError, res.json()),
+	);
+});
+
+test("registration publishes both client surfaces and echoes logged request IDs on success and errors", async (t) => {
+	const registration = spec.paths["/v1/auth/register"].post;
+	const schema = registration.requestBody.content["application/json"].schema;
+	assert.deepEqual(schema.properties.age_attested.enum, [true]);
+	assert.deepEqual(schema.properties.client_surface.enum, ["web", "android"]);
+	for (const name of ["age_attested", "client_surface"])
+		assert(schema.required.includes(name));
+	assert.equal(
+		registration.responses[422].content["application/json"].schema.$ref,
+		"#/components/schemas/ApiError",
+	);
+	const app = buildApp({
+		pool: new Pool(),
+		secret: randomBytes(32).toString("hex"),
+	});
+	t.after(() => app.close());
+	const log = t.mock.method(console, "info", () => {});
+	const id = randomUUID();
+	const headers = { "x-request-id": id };
+	const ok = await app.inject({ url: "/v1/health", headers });
+	assert.equal(ok.headers["x-request-id"], id);
+	const bad = await app.inject({
+		url: "/v1/auth/register",
+		method: "POST",
+		headers,
+		payload: {
+			email: "test@example.org",
+			password: randomUUID(),
+			client_surface: "android",
+		},
+	});
+	assert.equal(bad.statusCode, 422);
+	assert.equal(bad.headers["x-request-id"], id);
+	assert.equal(bad.json().request_id, id);
+	const missing = await app.inject("/missing");
+	assert.equal(missing.headers["x-request-id"], missing.json().request_id);
+	assert.deepEqual(
+		log.mock.calls.map(({ arguments: [entry] }) => {
+			const { request_id, status } = JSON.parse(entry);
+			return [request_id, status];
+		}),
+		[
+			[id, 200],
+			[id, 422],
+			[missing.json().request_id, 404],
+		],
 	);
 });

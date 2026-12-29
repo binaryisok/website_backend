@@ -6,9 +6,7 @@ import { openConversation, history, reserve, record } from "./persistence.js";
 import { validClient, parse, type Server } from "./protocol.js";
 export type Options = {
 	pool: Pool;
-	access: (
-		token: string,
-	) => Promise<{ id: string; plan: string; identity: () => Promise<string> }>;
+	access: (token: string) => Promise<{ id: string; plan: string }>;
 	llm?: Service;
 	authTimeout?: number;
 	limits?: { free: number; pro: number };
@@ -80,7 +78,7 @@ export function session(
 		try {
 			for await (const answer of ask(
 				llm,
-				await account.identity(),
+				account.id,
 				id,
 				frame,
 				signal,

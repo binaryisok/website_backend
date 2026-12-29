@@ -1,11 +1,29 @@
 # Backend integration
 
+## Registration for web and Android
+
+POST `/v1/auth/register` with a flat JSON object. Collect explicit confirmation
+that the user is at least 18 before sending the boolean `true`.
+
+```json
+{
+  "email": "student@example.org",
+  "password": "<user-entered password>",
+  "age_attested": true,
+  "client_surface": "web"
+}
+```
+
+Android sends `"client_surface": "android"`. A missing or invalid attestation
+or surface returns HTTP 422 with code `BAD_REQUEST`. Success returns HTTP
+201 with `{"accepted":true}`. Send only email and password to
+`/v1/auth/login`. See [the generated OpenAPI contract](../openapi.json).
+
 ## Stack changes for the integration lane
 
 - Build the backend image from this revision. After PostgreSQL is healthy, run the same image with `npm run migrate` and only the backend DATABASE_URL. Gate API startup on `service_completed_successfully`. The API no longer migrates on boot. Re-running the job skips committed files under a transaction-scoped advisory lock.
 - Probe `GET /v1/ready` on PORT (8080 in the integration stack). It returns 503 when PostgreSQL is unavailable or migrations are missing. `GET /v1/health` checks liveness. Neither probe requires model or PDF services.
 - The API environment matches the root .env.example. DATABASE_URL and JWT_SECRET are required. PORT defaults to 3000. Omit both LLM variables and all three PDF variables for standalone startup. For live turns configure LLM_URL and LLM_HMAC_SECRET. For renders configure PDF_URL, PDF_HMAC_SECRET and PDF_AUTH_KEY. Route production PDF requests through the signature-verifying gateway.
-- Web and Android must collect an explicit 18+ confirmation. Send `age_attested: true` and `client_surface: "web"` or `"android"` with email and password on registration only. Missing or invalid attestation returns 422. Login continues to accept just email and password. Existing accounts have no backfilled attestation.
 - Docker Compose on this VM rejected healthcheck start_interval without start_period. Set both or omit start_interval. Chromium failed to start its sandbox here. The isolated test used CHROME_NO_SANDBOX=1 on the renderer for trusted test HTML only. Keep sandboxing enabled in production.
 
 ## Local verification

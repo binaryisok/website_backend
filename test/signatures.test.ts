@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
@@ -54,7 +54,7 @@ test("ASGI entry verifies backend signatures for both HTTP and websocket", () =>
 		method,
 		path,
 		body,
-		headers: sign(secret, method, path, body),
+		headers: sign(secret, method, path, body, randomUUID()),
 	}));
 	const check = spawnSync("python3", ["-B", "test/signatures.py"], {
 		input: JSON.stringify(frames),

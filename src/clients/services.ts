@@ -5,14 +5,25 @@ export function sign(
 	method: string,
 	path: string,
 	body: string,
+	owner?: string,
 ) {
 	const timestamp = String(Math.floor(Date.now() / 1000));
 	const nonce = randomUUID();
 	return {
+		...(owner === undefined ? {} : { "x-user-id": owner }),
 		"x-timestamp": timestamp,
 		"x-nonce": nonce,
 		"x-signature": createHmac("sha256", secret)
-			.update([method, path, timestamp, nonce, body].join("\n"))
+			.update(
+				[
+					method,
+					path,
+					timestamp,
+					nonce,
+					...(owner === undefined ? [] : [owner]),
+					body,
+				].join("\n"),
+			)
 			.digest("hex"),
 	};
 }

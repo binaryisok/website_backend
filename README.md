@@ -93,35 +93,20 @@ jobs remain queued, and tutor turns require the LLM service.
 
 ### Downstream contract expected by this backend
 
-These interfaces are tested with fakes. The LLM routes remain provisional.
+See [internal authentication](docs/internal-auth.md) for the signed wire format.
 
 - POST /internal/v1/grading sends script. Poll GET /internal/v1/grading/{id}
-  for result text. The worker signs a short-lived JWT for the running job
-  that only GET /v1/auth/me accepts. Grading times out after 180 seconds.
+  for result text. The worker signs the stored account UUID on every request. Grading times out after 180 seconds.
 - POST /v1/renders sends html. Poll GET /v1/renders/{id}, then request
   application/pdf at that path. Limit downloads to 16 MiB and the whole
   render workflow to 30 seconds. Both workflows send the job UUID as
   Idempotency-Key on POST across lease recovery.
 - GET /internal/v2/tutor upgrades to WebSocket for one turn. Send version
-  2 auth with a 30-second session-bound identity JWT for /v1/auth/me and a conversation key combining the public
+  2 auth with a conversation key combining the public
   conversation and message IDs. This isolates each upstream stream from
   older turns. Wait for ready, send the turn, handle ping and persist each
   output with a local conversation sequence number before delivery.
 
-The canonical lane requires signatures at the orchestration ASGI entry
-point and at pdf_gateway, the only service on the renderer's private
-network besides the renderer itself. For separate deployments install
-these same verifiers and point PDF_URL at the gateway. Direct connections
-to unwrapped service images lack signature enforcement. Existing lane
-stack.env files must copy LLM_HMAC_SECRET into the llm_orchestration
-section, add the pdf_gateway section with matching PDF_HMAC_SECRET and
-change PDF_URL to http://pdf_gateway:3001 before running render-env.sh.
-Use one verifier process per key. Nonces are retained in process memory
-through the 60-second clock tolerance window and reset on restart. Enable private routes in
-llm_orchestration and configure its BACKEND_URL for identity checks.
-
-For each request, join uppercase method, path, Unix timestamp in seconds,
-random UUID nonce and exact UTF-8 request body with LF separators. The
-upgrade body is empty. Send lowercase hex HMAC-SHA256 of those bytes in
-X-Signature along with X-Timestamp and X-Nonce. Receivers should check
-timestamp freshness and reject nonce reuse.
+Enable private routes in llm_orchestration and configure LLM_HMAC_SECRET
+on both services. Route PDF_URL through pdf_gateway and configure matching
+PDF_HMAC_SECRET values on the gateway and backend.

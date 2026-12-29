@@ -9,7 +9,7 @@ import {
 import { sign, type Service } from "./services.js";
 export async function* ask(
 	service: Service,
-	token: string,
+	owner: string,
 	id: string,
 	turn: Turn,
 	signal: AbortSignal,
@@ -21,7 +21,7 @@ export async function* ask(
 		maxPayload: 1100000,
 		handshakeTimeout: 5000,
 		headers: {
-			...sign(service.secret, "GET", path, ""),
+			...sign(service.secret, "GET", path, "", owner),
 			"x-request-id": request_id,
 		},
 	});
@@ -34,7 +34,6 @@ export async function* ask(
 			JSON.stringify({
 				type: "auth",
 				version: 2,
-				token,
 				conversation_id: `${id}:${turn.client_message_id}`,
 			}),
 		),

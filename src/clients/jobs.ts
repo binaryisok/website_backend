@@ -2,12 +2,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { sign, read, type Service } from "./services.js";
 export type Authenticated = Service & { bearer: string };
 export async function runJob(
-	service: Authenticated,
+	service: Authenticated | (Service & { owner: string }),
 	id: string,
 	input: { html: string } | { script: string },
 	requestId = id,
 ) {
-	const pdf = "html" in input;
+	const pdf = "bearer" in service;
+	if (pdf !== "html" in input) throw Error("Wrong job service");
 	const route = pdf ? "/v1/renders" : "/internal/v1/grading";
 	const signal = AbortSignal.timeout(pdf ? 30000 : 180000);
 	async function request(
@@ -23,13 +24,19 @@ export async function runJob(
 				signal,
 				redirect: "error",
 				headers: {
-					authorization: `Bearer ${service.bearer}`,
+					...(pdf ? { authorization: `Bearer ${service.bearer}` } : {}),
 					"x-request-id": requestId,
 					accept,
 					...(body
 						? { "content-type": "application/json", "idempotency-key": id }
 						: {}),
-					...sign(service.secret, method, path, body ?? ""),
+					...sign(
+						service.secret,
+						method,
+						path,
+						body ?? "",
+						pdf ? undefined : service.owner,
+					),
 				},
 			}),
 		);

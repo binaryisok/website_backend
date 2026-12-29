@@ -18,6 +18,19 @@ export function buildApp({
 		genReqId: (req) => requestId(req.headers["x-request-id"]),
 		ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
 	});
+	app.addHook("onRequest", async (req, reply) => {
+		reply.header("x-request-id", req.id);
+	});
+	app.addHook("onResponse", async (req, reply) => {
+		console.info(
+			JSON.stringify({
+				request_id: req.id,
+				method: req.method,
+				route: req.routeOptions.url,
+				status: reply.statusCode,
+			}),
+		);
+	});
 	errors(app);
 	const allowed = passwordBudget();
 	app.addHook("onRequest", async (req) => {

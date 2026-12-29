@@ -16,6 +16,7 @@ async function api(path, status, body, extra) {
     body: JSON.stringify(body),
     signal,
   });
+  assert.equal(res.headers.get("x-request-id"), request_id);
   assert.equal(res.status, status, path + " returned " + res.status);
   return res.json();
 }
@@ -25,6 +26,7 @@ await api("auth/register", 201, { ...credentials, age_attested: true, client_sur
 const { access_token } = await api("auth/login", 200, credentials);
 assert.ok(access_token);
 const socket = new WebSocket(origin + "/v1/tutor", { headers });
+socket.once("upgrade", res => assert.equal(res.headers["x-request-id"], request_id));
 const conversation_id = randomUUID();
 const client_message_id = randomUUID();
 const send = (frame) => socket.send(JSON.stringify(frame));

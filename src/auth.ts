@@ -79,17 +79,6 @@ function resolveSession(request: FastifyRequest) {
 	return request.server.getDecorator<ResolveSession>("resolveSession")(request);
 }
 
-export function gradingIdentity(secret: string) {
-	return (id: string) =>
-		new SignJWT({})
-			.setProtectedHeader({ alg: "HS256" })
-			.setIssuer("website_backend")
-			.setAudience("grading-identity")
-			.setSubject(id)
-			.setIssuedAt()
-			.setExpirationTime("200s")
-			.sign(Buffer.from(secret));
-}
 export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 	const key = Buffer.from(secret);
 	if (key.length < 32) throw new Error("JWT secret must be at least 32 bytes");
@@ -118,10 +107,7 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 		};
 	}
 
-	async function verify(
-		raw: string,
-		audience: "access" | "refresh" | ("access" | "tutor-identity")[],
-	) {
+	async function verify(raw: string, audience: "access" | "refresh") {
 		try {
 			const { payload } = await jwtVerify(raw, key, {
 				issuer,
@@ -145,11 +131,8 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 		if (!header?.startsWith("Bearer ")) throw unauthorized();
 		return access(header.slice(7));
 	};
-	async function access(
-		token: string,
-		audience: "access" | ("access" | "tutor-identity")[] = "access",
-	) {
-		const claims = await verify(token, audience);
+	async function access(token: string) {
+		const claims = await verify(token, "access");
 		const {
 			rows: [current],
 		} = await pool.query<Account & { session_id: string }>(
@@ -184,11 +167,17 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 					required: [...credentials.required, "age_attested", "client_surface"],
 					properties: {
 						...credentials.properties,
-						age_attested: { type: "boolean", enum: [true] },
+						age_attested: {
+							description:
+								"Required explicit confirmation that the registrant is 18 or older. Missing or invalid attestation or client_surface returns 422.",
+							type: "boolean",
+							enum: [true],
+						},
 						client_surface: { type: "string", enum: ["web", "android"] },
 					},
 				},
 				response: {
+					422: { $ref: "ApiError#" },
 					201: {
 						type: "object",
 						additionalProperties: false,
@@ -301,26 +290,7 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 	app.get(
 		"/v1/auth/me",
 		{ schema: { security, response: { 200: account } } },
-		async (request) => {
-			const header = request.headers.authorization;
-			if (!header?.startsWith("Bearer ")) throw unauthorized();
-			const verified = await jwtVerify(header.slice(7), key, {
-				issuer,
-				audience: "grading-identity",
-				algorithms: ["HS256"],
-				requiredClaims: ["exp", "sub"],
-			}).catch(() => null);
-			if (!verified)
-				return access(header.slice(7), ["access", "tutor-identity"]);
-			const {
-				rows: [owner],
-			} = await pool.query(
-				"SELECT a.id,a.email,a.role,a.plan FROM accounts a JOIN jobs j ON j.account_id=a.id WHERE j.id=$1 AND j.status='running' AND j.request->>'kind'='evaluation'",
-				[verified.payload.sub],
-			);
-			if (!owner) throw unauthorized();
-			return owner;
-		},
+		resolve,
 	);
 	app.post(
 		"/v1/auth/logout",
@@ -333,19 +303,5 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 			return reply.code(204).send();
 		},
 	);
-	return async (token: string) => {
-		const account = await access(token);
-		return {
-			...account,
-			identity: () =>
-				new SignJWT({ sid: account.session_id })
-					.setProtectedHeader({ alg: "HS256" })
-					.setIssuer(issuer)
-					.setSubject(account.id)
-					.setAudience("tutor-identity")
-					.setIssuedAt()
-					.setExpirationTime("30s")
-					.sign(key),
-		};
-	};
+	return access;
 }

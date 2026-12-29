@@ -24,7 +24,7 @@ const body = "{}";
 const response = await fetch(LLM_URL + grading, {
 	method: "POST",
 	body,
-	headers: sign(LLM_HMAC_SECRET, "POST", grading, body + " "),
+	headers: sign(LLM_HMAC_SECRET, "POST", grading, body + " ", randomUUID()),
 });
 assert.equal(response.status, 401);
 assert.equal(await response.text(), "");
@@ -46,4 +46,4 @@ async function upgrade(headers) {
 	});
 }
 assert.equal(await upgrade({}), 403);
-assert.equal(await upgrade(sign(LLM_HMAC_SECRET, "GET", "/other", "")), 403);
+assert.equal(await upgrade(sign(LLM_HMAC_SECRET, "GET", "/other", "", randomUUID())), 403);

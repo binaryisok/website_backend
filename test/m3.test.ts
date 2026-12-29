@@ -1,5 +1,5 @@
 import { decodeJwt } from "jose";
-import { gradingIdentity } from "../src/auth.js";
+
 import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -48,7 +48,14 @@ test("M3 gateway and jobs with signed fake services", {
 			req.url?.startsWith("/v1/renders") ? pdfSecret : secret,
 		)
 			.update(
-				[req.method, req.url, h["x-timestamp"], h["x-nonce"], body].join("\n"),
+				[
+					req.method,
+					req.url,
+					h["x-timestamp"],
+					h["x-nonce"],
+					...(req.url?.startsWith("/internal/") ? [h["x-user-id"]] : []),
+					body,
+				].join("\n"),
 			)
 			.digest("hex");
 		assert.equal(h["x-signature"], expected);
@@ -81,22 +88,8 @@ test("M3 gateway and jobs with signed fake services", {
 				);
 			}
 		} else {
-			const authorization = req.headers.authorization ?? "";
-			assert.equal(
-				(await app.inject({ url: "/v1/auth/me", headers: { authorization } }))
-					.statusCode,
-				200,
-			);
-			assert.equal(
-				(
-					await app.inject({
-						method: "POST",
-						url: "/v1/auth/logout",
-						headers: { authorization },
-					})
-				).statusCode,
-				401,
-			);
+			assert.equal(req.headers.authorization, undefined);
+			assert.equal(req.headers["x-user-id"], decodeJwt(token).sub);
 			if (req.method === "POST") {
 				assert.equal(req.url, "/internal/v1/grading");
 				assert.ok(req.headers["idempotency-key"]);
@@ -148,24 +141,9 @@ test("M3 gateway and jobs with signed fake services", {
 				upstreamId = data.conversation_id;
 				const owner = identities.get(upstreamId.split(":")[0]);
 				assert(owner);
-				assert.notEqual(owner, data.token);
-				assert.equal(decodeJwt(data.token).aud, "tutor-identity");
-				assert.equal(decodeJwt(data.token).sub, decodeJwt(owner).sub);
-				const headers = { authorization: `Bearer ${data.token}` };
-				assert.equal(
-					(await app.inject({ url: "/v1/auth/me", headers })).statusCode,
-					200,
-				);
-				assert.equal(
-					(
-						await app.inject({
-							method: "POST",
-							url: "/v1/auth/logout",
-							headers,
-						})
-					).statusCode,
-					401,
-				);
+				assert.equal(req.headers.authorization, undefined);
+				assert.equal(req.headers["x-user-id"], decodeJwt(owner).sub);
+				assert(!("token" in data));
 				ready = true;
 				ws.send(
 					JSON.stringify({ type: "ready", version: 2, heartbeat_seconds: 20 }),
@@ -202,7 +180,7 @@ test("M3 gateway and jobs with signed fake services", {
 	assert(addr && typeof addr !== "string");
 	const url = `http://127.0.0.1:${addr.port}`;
 	const jwt = key();
-	const llm = { url, secret, identity: gradingIdentity(jwt) },
+	const llm = { url, secret },
 		pdf = { url, secret: pdfSecret, bearer };
 	const app = buildApp({
 		pool,
@@ -249,7 +227,11 @@ test("M3 gateway and jobs with signed fake services", {
 	const turn = { type: "text", text: "hi", client_message_id: "a" };
 	const validate = new Ajv().compile(server);
 	async function connect() {
-		const ws = new WebSocket(new URL("/v1/tutor", base));
+		const rid = randomUUID();
+		const ws = new WebSocket(new URL("/v1/tutor", base), {
+			headers: { "x-request-id": rid },
+		});
+		ws.once("upgrade", (res) => assert.equal(res.headers["x-request-id"], rid));
 		const incoming = on(ws, "message");
 		const closed = once(ws, "close");
 		await once(ws, "open");

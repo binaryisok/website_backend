@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import type { Service } from "../clients/services.js";
 import { claim, finish } from "../queue.js";
 export type Services = {
-	llm?: Service & { identity: (id: string) => Promise<string> };
+	llm?: Service;
 	pdf?: Authenticated;
 };
 export async function processOne(pool: Pool, { llm, pdf }: Services) {
@@ -17,9 +17,10 @@ export async function processOne(pool: Pool, { llm, pdf }: Services) {
 	try {
 		if (request.kind === "evaluation" && llm) {
 			const { feedback } = await runJob(
-				{ ...llm, bearer: await llm.identity(id) },
+				{ ...llm, owner: lease.account_id },
 				id,
 				{ script: request.script },
+				lease.request_id ?? id,
 			);
 			if (
 				typeof feedback !== "string" ||
