@@ -29,6 +29,7 @@ services:
       PORT: "3000"
       DATABASE_URL: *database
       JWT_SECRET: ${JWT_SECRET:?required}
+      RETENTION_DAYS:
       TUTOR_PUBLIC_URL:
       TUTOR_ORIGINS:
       LLM_URL:

@@ -1,3 +1,4 @@
+import { purgeArtifacts, retentionDays } from "./retention.js";
 import type { Pool } from "pg";
 import { transaction } from "../admission.js";
 
@@ -36,6 +37,7 @@ export async function purgeAccount(pool: Pool) {
 }
 
 export function startPurge(pool: Pool) {
+	const days = retentionDays(process.env.RETENTION_DAYS);
 	let stopped = false;
 	let timer: NodeJS.Timeout;
 	let running: Promise<void>;
@@ -45,6 +47,13 @@ export function startPurge(pool: Pool) {
 				while (!stopped && (await purgeAccount(pool))) {}
 			} catch {
 				console.error("Account purge failed. Retrying next cycle.");
+			}
+			if (!stopped) {
+				try {
+					await purgeArtifacts(pool, days, true);
+				} catch {
+					console.error("Retention purge failed. Retrying next cycle.");
+				}
 			}
 			if (!stopped) timer = setTimeout(run, 60000);
 		})();

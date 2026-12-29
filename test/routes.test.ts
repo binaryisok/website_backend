@@ -182,6 +182,10 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	assert(!JSON.stringify(data).includes("password"));
 	await run("delete", "/v1/account", 204, { token });
 	await run("get", "/v1/auth/me", 401, { token });
+	await pool.query(
+		"UPDATE accounts SET deletion_requested_at=now()-interval '29 days 23 hours' WHERE id=$1",
+		[ownerId],
+	);
 	const blocked = await run("post", "/v1/auth/login", 403, { body: owner });
 	assert.match(blocked.message, /Restore before/);
 	assert.equal(await purgeAccount(pool), false);
@@ -189,16 +193,43 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	assert.equal(pending.account.pending_deletion, true);
 	assert.equal(pending.sessions.length, 0);
 	await run("post", "/v1/account/restore", 204, { body: owner });
+	const restoredState = await pool.query(
+		"SELECT pending_deletion,deletion_requested_at FROM accounts WHERE id=$1",
+		[ownerId],
+	);
+	assert.deepEqual(restoredState.rows, [
+		{ pending_deletion: false, deletion_requested_at: null },
+	]);
+	assert.equal(await purgeAccount(pool), false);
 	const restored = await run("post", "/v1/auth/login", 200, { body: owner });
+	const retained = await run("get", "/v1/account/export", 200, {
+		token: restored.access_token,
+	});
+	assert.equal(retained.jobs.length, 3);
+	assert.equal(retained.conversations[0].id, conversation);
 	await run("delete", "/v1/account", 204, { token: restored.access_token });
 	await pool.query(
-		"UPDATE accounts SET deletion_requested_at=now()-interval '31 days' WHERE id=$1",
+		"UPDATE accounts SET deletion_requested_at=now()-interval '30 days' WHERE id=$1",
 		[ownerId],
 	);
 	await run("post", "/v1/account/restore", 409, { body: owner });
 	await run("post", "/v1/account/export", 200, { body: owner });
 	assert.equal(await purgeAccount(pool), true);
 	assert.equal(await purgeAccount(pool), false);
+	for (const table of [
+		"sessions",
+		"tutor_usage",
+		"tutor_turns",
+		"tutor_conversations",
+		"jobs",
+	]) {
+		assert.equal(
+			(await pool.query(`SELECT FROM ${table} WHERE account_id=$1`, [ownerId]))
+				.rowCount,
+			0,
+			table,
+		);
+	}
 	const audit = await pool.query(
 		"SELECT rows_removed,objects_removed FROM deletion_audit",
 	);

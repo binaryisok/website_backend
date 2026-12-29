@@ -87,5 +87,5 @@ on representative papers before launch. Keep modules below about 600 lines.
    login (200) and authenticated profile lookup in test/fresh.test.ts.
 2. Added identical 401 UNAUTHORIZED checks and sanitized request ID logs for invalid credentials.
 3. Implemented jee-tutor.v2 discovery, session history, text, PCM voice and replay alongside the original gateway. Signed orchestration handles STT and TTS. The PDF contract only defines rendering.
-4. Implement missing daily artifact retention and exercise account grace and purge.
+4. Added configurable daily artifact deletion and count audits, plus database checks for day 29 restore, day 30 erasure and all dependent rows.
 5. Check published OpenAPI and document deployed behavior.

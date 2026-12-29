@@ -1,0 +1,53 @@
+import type { Pool } from "pg";
+import { transaction } from "../admission.js";
+
+export function retentionDays(value = "90") {
+	if (!/^[1-9]\d{0,5}$/.test(value))
+		throw Error("RETENTION_DAYS must be a positive whole number up to 999999");
+	return Number(value);
+}
+
+// A single transaction commits the deletes and content-free audit together.
+// Daily scheduling survives process restarts and multiple API replicas.
+export function purgeArtifacts(
+	pool: Pool,
+	days = retentionDays(process.env.RETENTION_DAYS),
+	daily = false,
+) {
+	return transaction(pool, async (db) => {
+		await db.query(
+			"SELECT pg_advisory_xact_lock(hashtext('website_backend.retention'))",
+		);
+		if (
+			daily &&
+			(
+				await db.query(
+					"SELECT 1 FROM retention_audit WHERE completed_at>now()-interval '24 hours' LIMIT 1",
+				)
+			).rowCount
+		)
+			return;
+		const {
+			rows: [{ counts }],
+		} = await db.query(
+			`
+ WITH expired_jobs AS (
+   DELETE FROM jobs WHERE created_at<now()-make_interval(days=>$1)
+   RETURNING request->>'kind' AS kind
+ ), expired_media AS (
+   DELETE FROM tutor_events WHERE created_at<now()-make_interval(days=>$1)
+     AND response->>'type' IN ('audio','audio_chunk','transcript')
+   RETURNING response->>'type' AS kind
+ ), totals AS (
+   SELECT kind,count(*) AS removed FROM (
+     SELECT kind FROM expired_jobs UNION ALL SELECT kind FROM expired_media
+   ) deleted GROUP BY kind
+ )
+ INSERT INTO retention_audit(retention_days,counts)
+ SELECT $1,COALESCE(jsonb_object_agg(kind,removed),'{}'::jsonb) FROM totals RETURNING counts
+ `,
+			[retentionDays(String(days))],
+		);
+		return counts as Record<string, number>;
+	});
+}
