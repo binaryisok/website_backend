@@ -34,3 +34,33 @@ speak:
   input_nanos: 15000
   output_nanos: 0
   voice: alloy
+
+# Opt in to the higher-cost text model with a separate credential.
+# https://developers.openai.com/api/docs/models/gpt-5.4
+advanced_tutor: &advanced
+  name: gpt-5.4
+  endpoint: https://fake-llm:8443/v1/chat/completions
+  api_key_env: OPENAI_ADVANCED_API_KEY
+  max_input_tokens: 8192
+  max_output_tokens: 2048
+  input_nanos: 2500
+  output_nanos: 15000
+advanced_grading:
+  <<: *advanced
+  max_input_tokens: 32768
+  max_output_tokens: 1536
+
+routing:
+  default: free
+  tiers:
+    free: &base
+      tutor: [tutor]
+      grading: [grading]
+      transcribe: [transcribe]
+      speak: [speak]
+    plus: &plus
+      <<: *base
+      tutor: [advanced_tutor, tutor]
+    pro:
+      <<: *plus
+      grading: [advanced_grading, grading]
