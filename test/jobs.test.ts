@@ -162,4 +162,39 @@ test("worksheet submission, replay, ownership and lease recovery", async (t) => 
 		assert.deepEqual((await post(user)).json(), result.json());
 	}
 	assert.equal(await claim(pool), undefined);
+	const burst = () =>
+		Promise.all(
+			Array.from({ length: 6 }, () => post(owner, payload, randomUUID())),
+		);
+	const free = await burst();
+	assert.equal(free.filter((r) => r.statusCode === 202).length, 1);
+	assert.equal(
+		free.filter((r) => r.statusCode === 429 && r.json().code === "CONFLICT")
+			.length,
+		5,
+	);
+	assert.equal((await post(owner)).statusCode, 202);
+	await pool.query(
+		"UPDATE accounts SET plan='pro' WHERE id=(SELECT account_id FROM jobs WHERE id=$1)",
+		[id],
+	);
+	assert.equal((await burst()).filter((r) => r.statusCode === 202).length, 3);
+	await pool.query("UPDATE accounts SET plan='free'");
+	await pool.query("UPDATE jobs SET status='failed'");
+	for (let i = 5; i < 10; i++) {
+		assert.equal((await post(owner, payload, randomUUID())).statusCode, 202);
+		await pool.query("UPDATE jobs SET status='failed'");
+	}
+	assert.equal((await post(owner, payload, randomUUID())).statusCode, 429);
+	await pool.query("UPDATE jobs SET created_at=now()-interval '2 minutes'");
+	assert.equal((await post(owner, payload, randomUUID())).statusCode, 202);
+});
+
+import { passwordBudget } from "../src/admission.js";
+test("password budget resets and isolates clients", () => {
+	const allow = passwordBudget();
+	for (let i = 0; i < 100; i++) assert(allow("a", 0));
+	assert(!allow("a", 59999));
+	assert(allow("b", 59999));
+	assert(allow("a", 60000));
 });

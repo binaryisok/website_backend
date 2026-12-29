@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  api:
+    image: ${API_IMAGE:-ghcr.io/binaryisok/website_backend:v1.0.0}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?required}@db/postgres
+      JWT_SECRET: ${JWT_SECRET:?required}
+      LLM_URL:
+      LLM_HMAC_SECRET:
+      PDF_URL:
+      PDF_HMAC_SECRET:
+      PDF_AUTH_KEY:
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    stop_grace_period: 4m
+    healthcheck:
+      test: ["CMD", "node","-e","fetch('http://127.0.0.1:3000/v1/health').then(r=>process.exit(+!r.ok))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  data:

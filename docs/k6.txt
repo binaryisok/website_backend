@@ -1,0 +1,81 @@
+  █ THRESHOLDS
+    checks
+    ✓ 'rate==1' rate=100.00%
+    http_req_duration{name:evaluations_read}
+    ✓ 'p(95)<150' p(95)=12.53ms
+    http_req_duration{name:evaluations}
+    ✓ 'p(95)<150' p(95)=33.52ms
+    http_req_duration{name:health}
+    ✓ 'p(95)<150' p(95)=15.17ms
+    http_req_duration{name:jobs_read}
+    ✓ 'p(95)<150' p(95)=12.15ms
+    http_req_duration{name:jobs}
+    ✓ 'p(95)<150' p(95)=36.89ms
+    http_req_duration{name:login}
+    ✓ 'p(95)<750' p(95)=441.23ms
+    http_req_duration{name:logout}
+    ✓ 'p(95)<150' p(95)=17.17ms
+    http_req_duration{name:me}
+    ✓ 'p(95)<150' p(95)=9.3ms
+    http_req_duration{name:pdfs_read}
+    ✓ 'p(95)<150' p(95)=14.37ms
+    http_req_duration{name:pdfs}
+    ✓ 'p(95)<150' p(95)=37.08ms
+    http_req_duration{name:refresh}
+    ✓ 'p(95)<150' p(95)=30.91ms
+    http_req_duration{name:register}
+    ✓ 'p(95)<750' p(95)=480.12ms
+    iterations
+    ✓ 'count==40' count=40
+    socket_ready
+    ✓ 'p(95)<150' p(95)=30.19ms
+  █ TOTAL RESULTS
+    checks_total.......: 520     81.758919/s
+    checks_succeeded...: 100.00% 520 out of 520
+    checks_failed......: 0.00%   0 out of 520
+    ✓ health
+    ✓ register
+    ✓ login
+    ✓ refresh
+    ✓ me
+    ✓ jobs
+    ✓ jobs_read
+    ✓ evaluations
+    ✓ evaluations_read
+    ✓ pdfs
+    ✓ pdfs_read
+    ✓ ready
+    ✓ logout
+    CUSTOM
+    socket_ready...................: avg=14.4ms   min=3ms      med=9.5ms    max=59ms     p(90)=25.4ms   p(95)=30.19ms
+    HTTP
+    http_req_duration..............: avg=49.31ms  min=319.42µs med=6.11ms   max=731.3ms  p(90)=200.17ms p(95)=262.78ms
+      { expected_response:true }...: avg=49.31ms  min=319.42µs med=6.11ms   max=731.3ms  p(90)=200.17ms p(95)=262.78ms
+      { name:evaluations_read }....: avg=4.66ms   min=892.94µs med=3.14ms   max=17.97ms  p(90)=9.14ms   p(95)=12.53ms
+      { name:evaluations }.........: avg=11.47ms  min=2.17ms   med=7.84ms   max=43.73ms  p(90)=24.33ms  p(95)=33.52ms
+      { name:health }..............: avg=3.17ms   min=319.42µs med=807.4µs  max=29.04ms  p(90)=6.05ms   p(95)=15.17ms
+      { name:jobs_read }...........: avg=4.93ms   min=1.02ms   med=3.72ms   max=20.39ms  p(90)=8.69ms   p(95)=12.15ms
+      { name:jobs }................: avg=13.98ms  min=2.28ms   med=11.16ms  max=43.99ms  p(90)=30.45ms  p(95)=36.89ms
+      { name:login }...............: avg=252.75ms min=155.37ms med=201.66ms max=731.3ms  p(90)=378.58ms p(95)=441.23ms
+      { name:logout }..............: avg=6.33ms   min=1.71ms   med=4.59ms   max=26.31ms  p(90)=11.76ms  p(95)=17.17ms
+      { name:me }..................: avg=4.41ms   min=1.17ms   med=3.35ms   max=19.31ms  p(90)=8.2ms    p(95)=9.3ms
+      { name:pdfs_read }...........: avg=5.19ms   min=909.21µs med=3.13ms   max=20.3ms   p(90)=12.52ms  p(95)=14.37ms
+      { name:pdfs }................: avg=14.19ms  min=2.17ms   med=10.3ms   max=50.65ms  p(90)=36.3ms   p(95)=37.08ms
+      { name:refresh }.............: avg=10.38ms  min=1.88ms   med=5.69ms   max=86.54ms  p(90)=16.81ms  p(95)=30.91ms
+      { name:register }............: avg=260.22ms min=161.48ms med=227.06ms max=626.95ms p(90)=351.82ms p(95)=480.12ms
+    http_req_failed................: 0.00%  0 out of 480
+    http_reqs......................: 480    75.469772/s
+    EXECUTION
+    iteration_duration.............: avg=610.11ms min=383.22ms med=518.32ms max=1.4s     p(90)=960.12ms p(95)=1.24s
+    iterations.....................: 40     6.289148/s
+    vus............................: 2      min=2        max=4
+    vus_max........................: 4      min=4        max=4
+    NETWORK
+    data_received..................: 194 kB 31 kB/s
+    data_sent......................: 233 kB 37 kB/s
+    WEBSOCKET
+    ws_connecting..................: avg=2.15ms   min=571.35µs med=1.6ms    max=9.1ms    p(90)=4.36ms   p(95)=5.98ms
+    ws_msgs_received...............: 40     6.289148/s
+    ws_msgs_sent...................: 40     6.289148/s
+    ws_session_duration............: avg=14.54ms  min=3.2ms    med=9.38ms   max=59.34ms  p(90)=25.47ms  p(95)=31.14ms
+    ws_sessions....................: 40     6.289148/s

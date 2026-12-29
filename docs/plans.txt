@@ -1,0 +1,158 @@
+src/admission.ts line 24
+LockRows
+  ->  Index Scan using accounts_pkey on accounts
+        Index Cond: (id = $1)
+src/auth.ts line 142
+Nested Loop
+  ->  Index Scan using sessions_pkey on sessions s
+        Index Cond: (id = $1)
+        Filter: ((account_id = $2) AND (expires_at > now()))
+  ->  Index Scan using accounts_pkey on accounts a
+        Index Cond: (id = $2)
+src/auth.ts line 159
+Insert on sessions
+  CTE created
+    ->  Insert on accounts
+          Conflict Resolution: NOTHING
+          Conflict Arbiter Indexes: accounts_email_key
+          ->  Result
+  ->  CTE Scan on created
+src/auth.ts line 178
+Index Scan using accounts_email_key on accounts
+  Index Cond: (email = $1)
+src/auth.ts line 193
+Insert on sessions
+  ->  Result
+src/auth.ts line 219
+Update on sessions
+  ->  Index Scan using sessions_pkey on sessions
+        Index Cond: (id = $1)
+        Filter: ((account_id = $2) AND (refresh_id = $3) AND (expires_at > now()))
+src/auth.ts line 243
+Nested Loop
+  ->  Index Scan using jobs_active on jobs j
+        Index Cond: ((request ->> 'kind'::text) = 'evaluation'::text)
+        Filter: ((id = $1) AND (status = 'running'::text))
+  ->  Index Scan using accounts_pkey on accounts a
+        Index Cond: (id = j.account_id)
+src/auth.ts line 259
+Delete on sessions
+  ->  Index Scan using sessions_pkey on sessions
+        Index Cond: (id = $1)
+src/db.ts line 9
+Result
+src/db.ts line 19
+Index Only Scan using migrations_pkey on migrations
+  Index Cond: (name = $1)
+src/db.ts line 24
+Insert on migrations
+  ->  Result
+src/queue.ts line 31
+Index Scan using jobs_account_id_idempotency_key_key on jobs
+  Index Cond: ((account_id = $1) AND (idempotency_key = $2))
+src/queue.ts line 39
+Limit
+  ->  Index Only Scan using jobs_recent on jobs
+        Index Cond: ((account_id = $1) AND (created_at > (now() - '00:01:00'::interval)))
+src/queue.ts line 43
+Limit
+  ->  Index Scan using jobs_active on jobs
+        Index Cond: ((account_id = $1) AND ((request ->> 'kind'::text) = $2))
+src/queue.ts line 49
+CTE Scan on created
+  CTE created
+    ->  Insert on jobs
+          Conflict Resolution: NOTHING
+          Conflict Arbiter Indexes: jobs_account_id_idempotency_key_key
+          ->  Result
+  CTE scheduled
+    ->  Insert on job_queue
+          ->  CTE Scan on created created_1
+src/queue.ts line 66
+Index Scan using jobs_pkey on jobs
+  Index Cond: (id = $2)
+  Filter: (account_id = $1)
+src/queue.ts line 87
+Update on jobs
+  CTE candidate
+    ->  Limit
+          ->  LockRows
+                ->  Index Scan using job_queue_available on job_queue
+                      Index Cond: (available_at <= now())
+                      Filter: (kind = ANY ($2))
+  CTE leased
+    ->  Update on job_queue job_queue_1
+          ->  Nested Loop
+                ->  CTE Scan on candidate
+                ->  Index Scan using job_queue_pkey on job_queue job_queue_1
+                      Index Cond: (job_id = candidate.job_id)
+  ->  Nested Loop
+        ->  CTE Scan on leased
+        ->  Index Scan using jobs_pkey on jobs
+              Index Cond: (id = leased.job_id)
+src/queue.ts line 110
+Update on jobs
+  CTE completed
+    ->  Delete on job_queue
+          ->  Index Scan using job_queue_pkey on job_queue
+                Index Cond: (job_id = $1)
+                Filter: ((lease_id = $2) AND (available_at > clock_timestamp()))
+  ->  Nested Loop
+        ->  CTE Scan on completed
+        ->  Index Scan using jobs_pkey on jobs
+              Index Cond: (id = completed.job_id)
+src/tutor/persistence.ts line 8
+LockRows
+  ->  Index Scan using tutor_conversations_pkey on tutor_conversations
+        Index Cond: (id = $1)
+        Filter: (account_id = $2)
+src/tutor/persistence.ts line 13
+Index Scan using tutor_busy on tutor_turns
+  Index Cond: (conversation_id = $1)
+  Filter: (started_at < (now() - '00:00:45'::interval))
+src/tutor/persistence.ts line 31
+Insert on tutor_conversations
+  Conflict Resolution: NOTHING
+  ->  Result
+src/tutor/persistence.ts line 47
+Limit
+  ->  Index Scan using tutor_events_pkey on tutor_events
+        Index Cond: ((conversation_id = $1) AND (event_id > $2) AND (event_id <= $3))
+src/tutor/persistence.ts line 73
+Index Scan using tutor_turns_pkey on tutor_turns
+  Index Cond: ((conversation_id = $1) AND (client_message_id = $2))
+src/tutor/persistence.ts line 82
+Limit
+  ->  Index Only Scan using tutor_active on tutor_turns
+        Index Cond: ((account_id = $1) AND (started_at > (now() - '00:00:45'::interval)))
+src/tutor/persistence.ts line 87
+Insert on tutor_turns
+  Conflict Resolution: NOTHING
+  ->  Result
+src/tutor/persistence.ts line 92
+Insert on tutor_usage
+  Conflict Resolution: UPDATE
+  Conflict Arbiter Indexes: tutor_usage_pkey
+  Conflict Filter: (tutor_usage.turns < $2)
+  ->  Result
+src/tutor/persistence.ts line 98
+Delete on tutor_turns
+  ->  Index Scan using tutor_turns_pkey on tutor_turns
+        Index Cond: ((conversation_id = $1) AND (client_message_id = $2))
+src/tutor/persistence.ts line 115
+Update on tutor_conversations
+  ->  Index Scan using tutor_conversations_pkey on tutor_conversations
+        Index Cond: (id = $1)
+src/tutor/persistence.ts line 124
+Insert on tutor_events
+  ->  Result
+src/tutor/persistence.ts line 130
+Update on tutor_turns
+  ->  Index Scan using tutor_busy on tutor_turns
+        Index Cond: (conversation_id = $1)
+        Filter: ((event_id IS NULL) AND (client_message_id = $2))
+src/tutor/persistence.ts line 137
+Update on tutor_turns
+  ->  Index Scan using tutor_busy on tutor_turns
+        Index Cond: (conversation_id = $1)
+        Filter: ((event_id IS NULL) AND (client_message_id = $2))

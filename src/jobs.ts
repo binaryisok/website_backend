@@ -87,7 +87,7 @@ export async function jobs(app: FastifyInstance, pool: Pool) {
 						},
 					},
 					body,
-					response: { 202: schema },
+					response: { 202: schema, 429: { $ref: "ApiError#" } },
 				},
 			},
 			async (req, reply) => {

@@ -1,3 +1,5 @@
+import { passwordBudget } from "./admission.js";
+import { fault } from "./errors.js";
 import { jobs } from "./jobs.js";
 import { auth } from "./auth.js";
 import Fastify from "fastify";
@@ -14,6 +16,16 @@ export function buildApp({
 		ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
 	});
 	errors(app);
+	const allowed = passwordBudget();
+	app.addHook("onRequest", async (req) => {
+		if (
+			["/v1/auth/login", "/v1/auth/register"].includes(
+				req.routeOptions.url ?? "",
+			) &&
+			!allowed(req.ip)
+		)
+			throw fault(429, "CONFLICT", "Too many password attempts");
+	});
 	app.register(swagger, {
 		openapi: {
 			openapi: "3.1.0",

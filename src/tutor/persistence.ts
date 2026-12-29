@@ -1,20 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { Turn, Answer } from "./protocol.js";
-async function transaction<T>(pool: Pool, fn: (db: PoolClient) => Promise<T>) {
-	const db = await pool.connect();
-	try {
-		await db.query("BEGIN");
-		const value = await fn(db);
-		await db.query("COMMIT");
-		return value;
-	} catch (error) {
-		await db.query("ROLLBACK");
-		throw error;
-	} finally {
-		db.release();
-	}
-}
+import { transaction, capacity } from "../admission.js";
 async function lock(db: PoolClient, id: string, account: string) {
 	const {
 		rows: [owner],
@@ -91,9 +78,15 @@ export function reserve(
 			if (prior.fingerprint !== fingerprint) return "CONFLICT";
 			return prior.response ? { event: prior.response } : "BUSY";
 		}
+		const max = await capacity(db, account);
+		const active = await db.query(
+			"SELECT 1 FROM tutor_turns WHERE account_id=$1 AND event_id IS NULL AND started_at>now()-interval '45 seconds' LIMIT $2",
+			[account, max],
+		);
+		if (active.rowCount === max) return "BUSY";
 		const inserted = await db.query(
-			"INSERT INTO tutor_turns(conversation_id,client_message_id,fingerprint) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-			[id, key, fingerprint],
+			"INSERT INTO tutor_turns(conversation_id,client_message_id,fingerprint,account_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+			[id, key, fingerprint, account],
 		);
 		if (!inserted.rowCount) return "BUSY";
 		const used = await db.query(

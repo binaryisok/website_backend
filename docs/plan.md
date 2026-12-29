@@ -33,7 +33,7 @@ Define the shared asynchronous contract with a first worksheet request
 and owner-only status lookup. Use a durable PostgreSQL queue table in the
 same transaction as the job. Scope Idempotency-Key by account, reject
 payload changes and allow safe replay. Provide worker claim, lease recovery
-and guarded success/failure transitions. Generation itself lands in M5.
+and guarded success/failure transitions. Generation remains future work.
 Tests cover invalid requests, concurrent replay, key conflicts, ownership,
 parallel consumers, stale completions and terminal status in real PostgreSQL.
 
@@ -47,20 +47,17 @@ grading and rendering requests and poll both through leased backend jobs.
 Tests cover malformed frames, auth timeout, cross-account isolation,
 duplicate sends, resume by last_event_id and upstream disconnects.
 
-## M4 — feat: serve searchable questions and study progress
+## M4 — feat: harden the public API
 
-Migrate pgvector questions, PYQ papers, lessons, roadmap, mastery and review
-schedules. Add filtered search, paper retrieval and progress/review routes.
-Tests check vector ranking, pagination, paper order, prerequisite traversal,
-mastery boundaries, SRS clock cases and concurrent progress writes.
+Benchmark HTTP and tutor readiness, check owner isolation and SIGTERM,
+review query plans, bound expensive work, gate released contracts and
+rehearse a Compose rollout.
 
-## M5 — feat: deliver grading and worksheet workers
+## M5 — chore: release the backend
 
-Extend job kinds, add script submission and generated artifact retrieval,
-versioned grading and worksheet clients, bounded retries and deployment
-runbooks with readiness, backups and recovery.
-Tests cover upstream contract fixtures, timeouts, retry exhaustion, duplicate
-delivery, artifact authorization and end-to-end submission through retrieval.
+Publish a tested GHCR image, deploy manifests, smoke checks, recovery
+instructions and changelog. Study content and worksheet generation remain
+future work.
 
 ## File map
 

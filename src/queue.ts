@@ -1,3 +1,5 @@
+import { capacity, transaction } from "./admission.js";
+import { fault } from "./errors.js";
 import type { Pool } from "pg";
 
 export type Worksheet = {
@@ -24,28 +26,40 @@ export async function enqueue(
 	request: Work,
 ) {
 	const values = [account, key, request];
-	const inserted = await pool.query<Job>(
-		`WITH created AS (
+	return transaction(pool, async (db) => {
+		const max = await capacity(db, account);
+		const prior = await db.query<Job & { matches: boolean }>(
+			"SELECT id,request->>'kind' AS kind,status,request=$3 AS matches FROM jobs WHERE account_id=$1 AND idempotency_key=$2",
+			values,
+		);
+		if (prior.rowCount) {
+			const { matches, ...job } = prior.rows[0];
+			return matches ? job : undefined;
+		}
+		const recent = await db.query(
+			"SELECT 1 FROM jobs WHERE account_id=$1 AND created_at>now()-interval '1 minute' LIMIT $2",
+			[account, max * 10],
+		);
+		const active = await db.query(
+			"SELECT 1 FROM jobs WHERE account_id=$1 AND request->>'kind'=$2 AND status IN ('queued','running') LIMIT $3",
+			[account, request.kind, max],
+		);
+		if (recent.rowCount === max * 10 || active.rowCount === max)
+			throw fault(429, "CONFLICT", "Job limit reached");
+		const inserted = await db.query<Job>(
+			`WITH created AS (
             INSERT INTO jobs (account_id,idempotency_key,request)
             VALUES ($1,$2,$3)
             ON CONFLICT (account_id,idempotency_key) DO NOTHING
             RETURNING id,request->>'kind' AS kind,status
         ), scheduled AS (
-            INSERT INTO job_queue(job_id) SELECT id FROM created
+            INSERT INTO job_queue(job_id,kind) SELECT id,kind FROM created
         )
         SELECT * FROM created`,
-		values,
-	);
-	if (inserted.rowCount) return inserted.rows[0];
-
-	// A racing insert may have committed after the INSERT snapshot was taken.
-	// Read again with a fresh snapshot, checking the complete JSON payload.
-	const replay = await pool.query<Job>(
-		`SELECT id, request->>'kind' AS kind,status FROM jobs
-         WHERE account_id=$1 AND idempotency_key=$2 AND request=$3`,
-		values,
-	);
-	return replay.rows[0];
+			values,
+		);
+		return inserted.rows[0];
+	});
 }
 
 export async function lookup(pool: Pool, account: string, id: string) {
@@ -72,7 +86,7 @@ export async function claim(
 ): Promise<Claim | undefined> {
 	const result = await pool.query<Claim>(
 		`WITH candidate AS (
-            SELECT job_id FROM job_queue JOIN jobs ON jobs.id=job_id WHERE available_at<=now() AND request->>'kind'=ANY($2::text[])
+            SELECT job_id FROM job_queue WHERE available_at<=now() AND kind=ANY($2::text[])
             ORDER BY available_at,job_id LIMIT 1 FOR UPDATE OF job_queue SKIP LOCKED
         ), leased AS (
             UPDATE job_queue SET lease_id=gen_random_uuid(),

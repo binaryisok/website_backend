@@ -267,6 +267,18 @@ test("M3 gateway and jobs with signed fake services", {
 			assert.equal(first.event_id, 1);
 			const done = await c.next();
 			assert.equal(done.type, "done");
+			const attacker = await connect();
+			assert.equal(
+				(
+					await attacker.exchange({
+						...auth,
+						access_token: other,
+						last_event_id: 1,
+					})
+				).code,
+				"UNAUTHORIZED",
+			);
+			assert.equal((await attacker.closed)[0], 4401);
 			assert.deepEqual(await c.next(), done);
 			assert.equal(calls, 1);
 			assert.equal(
@@ -335,7 +347,31 @@ test("M3 gateway and jobs with signed fake services", {
 				const a = await submit(headers);
 				assert.equal(a.statusCode, 202);
 				assert.deepEqual((await submit(headers)).json(), a.json());
+				async function matrix() {
+					for (const resource of [
+						"/v1/jobs",
+						"/v1/evaluations",
+						"/v1/pdfs",
+						"/v1/scripts",
+					]) {
+						for (const who of [other, token]) {
+							const res = await app.inject({
+								url: `${resource}/${a.json().id}`,
+								headers: { authorization: `Bearer ${who}` },
+							});
+							assert.equal(
+								res.statusCode,
+								who === token && resource === path ? 200 : 404,
+							);
+							assert(!res.body.includes('"script"'));
+							if (who === other)
+								assert(!/feedback|pdf_base64|1\+1=2/.test(res.body));
+						}
+					}
+				}
+				await matrix();
 				assert(await processOne(pool, { llm, pdf }));
+				await matrix();
 				assert.equal(await processOne(pool, { llm, pdf }), false);
 				const read = (access: string) =>
 					app.inject({
@@ -372,6 +408,9 @@ test("M3 gateway and jobs with signed fake services", {
 			c.send(message);
 			const socket = await held;
 			assert.equal((await r.exchange(message)).code, "BUSY");
+			const parallel = await connect();
+			await parallel.exchange({ ...login, conversation_id: randomUUID() });
+			assert.equal((await parallel.exchange(turn)).code, "BUSY");
 			const closing = app.close();
 			assert.equal((await c.next()).type, "drain");
 			socket.send(
