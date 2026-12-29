@@ -1,2 +1,7 @@
 # website_backend
-Public API, auth, domain data, jobs, tutor WebSocket gateway. Owns the OpenAPI contract and deploy/.
+
+Only public surface: /v1 REST + tutor WebSocket, auth, domain data, jobs. Owns Postgres migrations, the OpenAPI contract and deploy/. Source: TotalEducationn/website_backend (read-only).
+
+Stack: TypeScript / Fastify 5
+
+See AGENTS.md for the rules agents follow here, and docs/plan.md for the milestone plan.
