@@ -61,6 +61,45 @@ test("every ranked item has a matching section with impact, effort and why", () 
 	}
 });
 
+test("external requirements cite https sources and map to backlog items", () => {
+	const start = doc.search(/^## External requirements for production$/m);
+	assert.ok(start >= 0, "external requirements section is missing");
+	const rest = doc.slice(start + 3);
+	const end = rest.search(/^## /m);
+	const section = end < 0 ? rest : rest.slice(0, end);
+	assert.match(section, /Checked on \d{1,2} \w+ \d{4}/);
+	const ids = new Set(rankedRows().map((row) => row.id));
+	const subsections = [
+		"Payment gateways in India",
+		"Notification providers",
+		"Content pipeline sources",
+	];
+	for (const [i, name] of subsections.entries()) {
+		const from = section.indexOf(`### ${name}\n`);
+		assert.ok(from >= 0, `${name} subsection is missing`);
+		const next = subsections[i + 1];
+		const body = section.slice(
+			from,
+			next ? section.indexOf(`### ${next}\n`) : undefined,
+		);
+		const links = [...body.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]);
+		assert.ok(links.length >= 3, `${name} has too few sources`);
+		for (const link of links) {
+			assert.match(link, /^https:\/\/[^\s/]+\.[^\s/]+\//, `${name}: ${link}`);
+		}
+		const findings = body.split("\n- **").slice(1);
+		assert.ok(findings.length >= 3, `${name} has too few findings`);
+		for (const finding of findings) {
+			assert.match(finding, /\]\(https:\/\//, `${name}: unsourced finding`);
+		}
+		const cited = [...body.matchAll(/\b[A-Z]{3}-\d+\b/g)].map((m) => m[0]);
+		assert.ok(cited.length > 0, `${name} names no backlog item`);
+		for (const id of cited) {
+			assert.ok(ids.has(id), `${name} names unknown item ${id}`);
+		}
+	}
+});
+
 test("relative links in the backlog resolve", () => {
 	for (const [, target] of doc.matchAll(/\]\(([^)#:]+)(#[^)]*)?\)/g)) {
 		assert.ok(existsSync(new URL(target, path)), target);

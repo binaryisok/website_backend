@@ -7,6 +7,8 @@ commits of 29 December 2026) with the platform as it ships today
 `migrations/` at `6c6c5d0`). It covers nine areas: payments, notifications,
 content pipeline, analytics, parental and school accounts, offline packs,
 admin tooling, observability, and backups and restore drills.
+The last section checks payments, notifications and content against
+external providers and regulators, with links.
 
 Nothing in this document is implemented yet. Each item is sized to become one
 task row in `plan.md` and one commit on main, with tests.
@@ -493,3 +495,135 @@ drain, the readiness probe `/v1/ready`, route and socket integration tests,
 a generated OpenAPI contract with oasdiff, durable job rows with
 Idempotency-Key, per-account concurrency limits on expensive work, and
 retention and deletion for backend storage.
+
+## External requirements for production
+
+Checked on 29 December 2026 against providers' and regulators' own pages.
+A news report is cited only where no official page could be fetched.
+Source text is paraphrased, not quoted. Each finding names the backlog item
+it changes. This is engineering input, not legal or tax advice: the owner
+confirms obligations with counsel before launch.
+
+### Payment gateways in India
+
+- **RBI e-mandates.** The RBI's [Digital Payments – E-mandate Framework, 2026](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13374)
+  of 21 April 2026 replaces the earlier circulars and covers cards, PPIs and
+  UPI. Registering a mandate and the first charge need an additional factor
+  of authentication (AFA). Later charges up to ₹15,000 each need none. The
+  issuer sends a notice at least 24 hours before each debit, and the
+  customer can opt out of one charge or the whole mandate. For PAY-1, a
+  renewal can be skipped by the customer, so `subscriptions` needs a failed
+  renewal state and the lapse worker must not assume `current_period_end`
+  moves forward. A price above ₹15,000 per charge would need AFA on every
+  renewal. The issuer sends the pre-debit notice, so NOT-1 does not.
+- **Razorpay webhooks.** Per [Validate and Test Webhooks](https://razorpay.com/docs/webhooks/validate-test/),
+  `X-Razorpay-Signature` is a hex HMAC-SHA256 of the raw body keyed by the
+  webhook secret. Duplicates are expected and carry the same
+  `x-razorpay-event-id`, delivery order is not guaranteed, and retries after
+  a secret rotation are signed with the old secret. Localhost and common
+  tunnels are blocked as webhook URLs. The [subscription events](https://razorpay.com/docs/webhooks/subscriptions/)
+  include `charged`, `pending` (a charge failed and is being retried) and
+  `halted` (retries are exhausted). For PAY-1, key `payment_events` on the
+  event ID header, verify the signature before JSON parsing, keep the
+  previous secret during rotation, and have the owner choose whether
+  `pending` keeps pro as a grace period. CI signs fixtures locally. The live
+  check needs a public staging URL.
+- **Cashfree webhooks.** Per [Payloads and Signatures](https://www.cashfree.com/docs/api-reference/webhooks/payloads-and-signatures),
+  `x-webhook-signature` is a base64 HMAC-SHA256 over `x-webhook-timestamp`
+  followed by the raw body, keyed by the client secret. The encoding, signed
+  input and key all differ from Razorpay, so PAY-1 needs one verifier per
+  provider behind the same webhook route. Only Cashfree sends a timestamp
+  that allows a replay window. With Razorpay, the event ID ledger is the only
+  replay defence.
+- **Google Play billing.** The [Payments policy](https://support.google.com/googleplay/android-developer/answer/10281818)
+  requires Play's billing system for in-app digital goods and services in
+  apps distributed on Play. For India, [alternative billing](https://support.google.com/googleplay/android-developer/answer/13306652)
+  may be offered only alongside Play's billing. Google reduces its service
+  fee by 4% for those payments and requires PCI DSS certification and
+  reporting of each transaction within 24 hours. India is not listed in the
+  newer [billing choice program](https://support.google.com/googleplay/android-developer/answer/17161464).
+  PAY-1 as scoped only covers web checkout. If the Android app sells pro,
+  the backend must also verify Play purchases and write them to the same
+  `subscriptions` table under a `google_play` provider. The owner decides
+  whether the app sells at all.
+
+### Notification providers
+
+- **Email deliverability.** Gmail's [Email sender guidelines](https://support.google.com/mail/answer/81126)
+  require SPF or DKIM, valid reverse DNS, TLS and a spam rate below 0.3%
+  from every sender. Senders of more than 5,000 messages a day also need
+  SPF, DKIM, DMARC (`p=none` is enough) and an aligned From domain. Marketing
+  mail needs one-click unsubscribe. DKIM keys must be at least 1024 bits, and
+  Google recommends 2048. For NOT-1, verification and reset mail is not
+  marketing, but the sending domain needs SPF, DKIM and DMARC before launch.
+  Add these DNS records to the runbook's release checks.
+- **Android push.** FCM [deprecates registration tokens](https://firebase.google.com/docs/cloud-messaging/migrate/tokens-to-fids)
+  on all platforms in favour of Firebase Installation IDs (FIDs). Sends
+  target `fid`, and the Node Admin SDK needs 14.1.0 or later. The
+  [registration guide](https://firebase.google.com/docs/cloud-messaging/manage-tokens)
+  asks servers to update a timestamp on every upload. Android registrations
+  expire after 270 days of inactivity, and an `UNREGISTERED` response means
+  the record can be deleted. Since Android 13, posting notifications needs
+  the [POST_NOTIFICATIONS](https://developer.android.com/develop/ui/compose/notifications/notification-permission)
+  runtime permission. For NOT-2, `push_devices` stores an FID with
+  `last_registered_at`, registration is an idempotent upsert on every app
+  start, and a cleanup job removes rows older than 270 days. Push is opt-in,
+  so nothing required may depend on it, which supports local reminders.
+- **SMS.** TRAI's [advice to senders](https://trai.gov.in/advice-to-senders)
+  requires every bulk sender, OTP and transactional senders included, to
+  register on DLT as a principal entity, register a header and a content
+  template for each message, and pass those IDs with every message. No
+  backlog item uses SMS. Adding phone OTP later needs DLT registration first,
+  with templates and their IDs kept in configuration.
+- **WhatsApp.** The [WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing)
+  has charged per delivered message since 1 July 2025, by category and
+  country. Messages a business starts must use templates, and Meta may change
+  rates each quarter. It is a paid channel and should not be added before
+  NOT-1 and NOT-2 show demand.
+- **Breach notices.** India's DPDP Rules were [notified in November 2025](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2190014)
+  with an 18-month phased timeline. After a personal data breach, affected
+  users must be told promptly what happened, the likely consequences, the
+  steps taken and a contact. NOT-1's email channel is the only way to reach
+  them. `privacy-decisions.md` section 3 rules out outside messages only for
+  deletion, so the owner should record breach notices as allowed.
+
+### Content pipeline sources
+
+- **JEE Main marking.** The NTA's [JEE (Main) 2026 Information Bulletin](https://cdnbbsr.s3waas.gov.in/s3f8e59f4b2fe7c5705bf878bbd494ccdf/uploads/2025/10/202510311145384616.pdf)
+  (section 2.4) gives Paper 1 75 questions for 300 marks: 20 MCQs
+  and 5 numerical questions per subject. Both sections score +4, −1 and 0.
+  Numerical answers are integers, rounded to the nearest integer. After key
+  challenges, a question with several correct options gives +4 to anyone who
+  marked one of them, and a dropped question gives +4 to every candidate in
+  that shift. For CON-1, store the answer type, a set of accepted options,
+  a dropped flag and a provisional or final key version on each question.
+  Papers are per date and shift, not per year. Store marking per section so
+  JEE Advanced papers fit the same schema.
+- **Answer key revisions.** The Session 1 final key [dropped nine questions](https://economictimes.indiatimes.com/news/new-updates/jee-main-2026-session-1-results-declared-direct-link-scorecard-questions-dropped-steps-to-download-and-view-result/articleshow/128409026.cms)
+  (news report). NTA lists them by its own question ID per shift, with
+  different IDs for centres outside India. CON-1 should store the NTA ID as
+  an external reference, unique per paper. Key revisions are then imported
+  as updates keyed by that ID, separate from `content_hash`.
+- **JEE Advanced papers.** The official [archive](https://jeeadv.ac.in/archive.html)
+  listed papers for 2019 to 2026 on the date checked. Neither the archive
+  nor the bulletin grants reuse rights, so the rights check in CON-1 stays
+  open.
+- **Vector search.** The [pgvector README](https://github.com/pgvector/pgvector/blob/master/README.md)
+  indexes `vector` up to 2,000 dimensions with HNSW, so 384 fits. The index
+  serves only an ascending `ORDER BY` on a distance operator with a `LIMIT`.
+  HNSW scans can return fewer rows than the limit, and iterative index scans
+  fix this. pgvector 1.0 turns them on by default but slows queries that
+  filter on distance. For CON-1, filtered search by subject and chapter needs
+  a test that a filtered query fills its limit. Pin the pgvector version in
+  the test image and build the index after the first import.
+- **Embeddings.** The [all-MiniLM-L6-v2 model card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
+  says input over 256 word pieces is truncated. Long solutions would lose
+  their tail without any error. CON-1 embeds the stem and options only,
+  records the embedded fields with `embedding_model`, and flags items over
+  the limit.
+- **Math rendering.** [KaTeX's security notes](https://katex.org/docs/security)
+  recommend sanitizing output anyway, `maxSize` and `maxExpand` against
+  abusive input, and keeping `trust` off for commands such as
+  `\includegraphics`. Error messages can contain unescaped LaTeX. For CON-1
+  and CON-3, the import job rejects formulas that fail to parse, and
+  reported text is escaped before display.
