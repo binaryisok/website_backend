@@ -6,6 +6,10 @@ export async function runJob(
 	id: string,
 	input: { html: string } | { script: string },
 	requestId = id,
+	grading?: {
+		remote: string | null;
+		save: (id: string, release: boolean) => Promise<void>;
+	},
 ) {
 	const pdf = "bearer" in service;
 	if (pdf !== "html" in input) throw Error("Wrong job service");
@@ -41,16 +45,22 @@ export async function runJob(
 			}),
 		);
 	}
+	const remote = grading?.remote;
 	let job = JSON.parse(
-		(await request(route, JSON.stringify(input))).toString(),
+		(
+			await (remote
+				? request(route + "/" + remote)
+				: request(route, JSON.stringify(input)))
+		).toString(),
 	);
-	const jobId = job.id;
+	const jobId = remote ?? job.id;
 	if (
 		typeof jobId !== "string" ||
 		!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(jobId)
 	)
 		throw Error("Invalid job ID");
 	const path = `${route}/${jobId}`;
+	let polls = 0;
 	while (job.kind === (pdf ? "render" : "grading") && job.id === jobId) {
 		if (job.status === "succeeded") {
 			if (pdf)
@@ -58,6 +68,15 @@ export async function runJob(
 			return { feedback: job.result as unknown };
 		}
 		if (job.status !== "queued" && job.status !== "running") break;
+		if (grading) {
+			// Yield the worker periodically during long grading runs. The next
+			// lease continues with GET, even if the previous worker was killed.
+			if (!remote && !polls) await grading.save(jobId, false);
+			if (++polls >= 10) {
+				await grading.save(jobId, true);
+				return { pending: true };
+			}
+		}
 		await delay(pdf ? 250 : 1000, undefined, { signal });
 		job = JSON.parse((await request(path)).toString());
 	}

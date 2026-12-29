@@ -72,6 +72,7 @@ export async function lookup(pool: Pool, account: string, id: string) {
 }
 
 type Claim = {
+	grading_id: string | null;
 	account_id: string;
 	request_id: string | null;
 	id: string;
@@ -99,10 +100,10 @@ export async function claim(
             UPDATE job_queue SET lease_id=gen_random_uuid(),
                 available_at=clock_timestamp()+make_interval(secs=>$1)
             FROM candidate WHERE job_queue.job_id=candidate.job_id
-            RETURNING job_queue.job_id,lease_id,request_id
+            RETURNING job_queue.job_id,lease_id,request_id,grading_id
         )
         UPDATE jobs SET status='running' FROM leased WHERE jobs.id=leased.job_id
-        RETURNING jobs.id,jobs.account_id,leased.lease_id,leased.request_id,jobs.request`,
+        RETURNING jobs.id,jobs.account_id,leased.lease_id,leased.request_id,leased.grading_id,jobs.request`,
 		[validateLease(seconds), kinds],
 	);
 	return result.rows[0];
@@ -124,4 +125,21 @@ export async function finish(
 		[claim.id, claim.lease_id, status, output],
 	);
 	return result.rowCount === 1;
+}
+
+export async function checkpointGrading(
+	pool: Pool,
+	lease: Claim,
+	remote: string,
+	release = false,
+) {
+	const result = await pool.query(
+		`UPDATE job_queue SET grading_id=$3,
+ available_at=CASE WHEN $4 THEN clock_timestamp()+interval '1 second' ELSE available_at END,
+ lease_id=CASE WHEN $4 THEN NULL ELSE lease_id END
+ WHERE job_id=$1 AND lease_id=$2 AND available_at>clock_timestamp() AND kind='evaluation'
+ AND (grading_id IS NULL OR grading_id=$3)`,
+		[lease.id, lease.lease_id, remote, release],
+	);
+	if (!result.rowCount) throw Error("Lost grading lease");
 }

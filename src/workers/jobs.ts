@@ -2,7 +2,7 @@ import { worksheet } from "./worksheet.js";
 import { runJob, type Authenticated } from "../clients/jobs.js";
 import type { Pool } from "pg";
 import type { Service } from "../clients/services.js";
-import { claim, finish } from "../queue.js";
+import { checkpointGrading, claim, finish } from "../queue.js";
 export type Services = {
 	llm?: Service;
 	pdf?: Authenticated;
@@ -19,12 +19,18 @@ export async function processOne(pool: Pool, { llm, pdf }: Services) {
 	try {
 		if (request.kind === "worksheet") output = worksheet(request);
 		else if (request.kind === "evaluation" && llm) {
-			const { feedback } = await runJob(
+			const { feedback, pending } = await runJob(
 				{ ...llm, owner: lease.account_id },
 				id,
 				{ script: request.script },
 				lease.request_id ?? id,
+				{
+					remote: lease.grading_id,
+					save: (remote, release) =>
+						checkpointGrading(pool, lease, remote, release),
+				},
 			);
+			if (pending) return true;
 			if (
 				typeof feedback !== "string" ||
 				!feedback.trim() ||

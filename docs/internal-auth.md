@@ -35,3 +35,14 @@ The backend echoes and logs a canonical lowercase UUID in `x-request-id`.
 It generates one for missing or invalid IDs and forwards it separately
 from the signature. The PDF gateway uses its own PDF_HMAC_SECRET, omits
 the user ID line entirely and requires the renderer's bearer credential.
+
+### Grading recovery
+
+llm_orchestration commits each of locate, hunt, grade and verify in its
+own store. The signed status endpoint exposes the verified result only.
+The backend saves the remote UUID in job_queue before its first poll.
+A replacement worker takes the expired lease and signs GET for that same
+UUID as the original owner. If a crash precedes the checkpoint, the same
+backend job UUID and script recover the submission via Idempotency-Key.
+Long-running jobs yield after ten pending responses. Completion removes
+the handle with the lease, and deletion cascades from the account.
