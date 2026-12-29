@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "audit-event.v1",
+  "title": "Audit log line",
+  "description": "One JSON object per line on the backend's stdout, next to request logs and told apart by log = \"audit\". Written by src/audit.ts for account export, account deletion and restore, the 30-day purge and every admin read. Lines carry UUIDs, route templates and query parameter names only, never emails, filter values, tokens, passwords or content.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "log",
+    "event",
+    "outcome",
+    "occurred_at",
+    "request_id",
+    "actor_type",
+    "actor_id",
+    "target_account_id",
+    "method",
+    "route",
+    "details"
+  ],
+  "properties": {
+    "log": { "const": "audit" },
+    "event": {
+      "type": "string",
+      "enum": [
+        "account.export",
+        "account.deletion_requested",
+        "account.restored",
+        "account.purged",
+        "admin.read"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "succeeded",
+        "unchanged",
+        "failed",
+        "rejected",
+        "denied",
+        "unauthenticated"
+      ]
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "request_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Matches the request log line, or the purge run's log line for account.purged."
+    },
+    "actor_type": { "type": "string", "enum": ["account", "system"] },
+    "actor_id": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "The authenticated account. Null for system actors and for unauthenticated admin reads."
+    },
+    "target_account_id": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "The account whose data was read or changed. For admin reads, the id path parameter or account_id filter, otherwise null."
+    },
+    "method": { "type": ["string", "null"] },
+    "route": {
+      "type": ["string", "null"],
+      "description": "Route template, or \"purge\" for the purge worker."
+    },
+    "details": { "type": "object" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "event": { "const": "admin.read" } } },
+      "then": {
+        "properties": {
+          "actor_type": { "const": "account" },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["operation", "status", "parameters", "items"],
+            "properties": {
+              "operation": {
+                "enum": [
+                  "listAdminAccounts",
+                  "getAdminAccount",
+                  "listAdminJobs",
+                  "getAdminUsage"
+                ]
+              },
+              "status": { "type": "integer" },
+              "parameters": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Names of the query parameters sent, sorted. Values are not logged."
+              },
+              "items": {
+                "type": ["integer", "null"],
+                "minimum": 0,
+                "description": "Accounts, jobs or usage days returned. Null unless the read succeeded."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "account.purged" } } },
+      "then": {
+        "properties": {
+          "outcome": { "const": "succeeded" },
+          "actor_type": { "const": "system" },
+          "actor_id": { "const": null },
+          "target_account_id": { "type": "string" },
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rows_removed"],
+            "properties": { "rows_removed": { "type": "integer", "minimum": 0 } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "enum": [
+              "account.export",
+              "account.deletion_requested",
+              "account.restored"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "actor_type": { "const": "account" },
+          "actor_id": { "type": "string" },
+          "target_account_id": { "type": "string" },
+          "outcome": { "enum": ["succeeded", "unchanged", "failed", "rejected"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "account.deletion_requested" } } },
+      "then": {
+        "properties": {
+          "details": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sessions_revoked"],
+            "properties": {
+              "sessions_revoked": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      },
+      "else": {
+        "if": {
+          "properties": { "event": { "enum": ["account.export", "account.restored"] } }
+        },
+        "then": {
+          "properties": { "details": { "maxProperties": 0 } }
+        }
+      }
+    }
+  ]
+}

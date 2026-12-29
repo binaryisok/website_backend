@@ -99,8 +99,33 @@ request, so a grant or revoke applies to existing access tokens at once.
 There is no API for granting the role. Two people run
 `UPDATE accounts SET role='admin' WHERE email='name@example.org'` together (emails are stored in lowercase), and record
 who did it and why. Route `/v1/admin/` only through an internal ingress path.
-These reads write no audit row yet. The request log records the admin's
-`account_id`, route and `request_id`.
+Every admin read, including 401 and 403 attempts, writes one audit line.
+
+## Audit log
+
+The backend writes audit lines to stdout next to the request logs. Select
+them with `"log":"audit"`. Each line follows
+[contracts/audit/event.json](../contracts/audit/event.json) and shares
+`request_id` with the request log line, or with the purge run's line for
+`account.purged`. The audited events are:
+
+- `account.export` (signed-in or credential export). The line is written
+  when the stream ends: `succeeded`, `failed` if the query fails or the
+  client disconnects first, or `rejected` for the 409 credential export.
+- `account.deletion_requested` with `sessions_revoked`. The outcome is
+  `unchanged` if deletion was already pending.
+- `account.restored`: `succeeded`, or `rejected` for the 409 response.
+- `account.purged`: written by the purge worker after the erasure commits,
+  with `rows_removed`.
+- `admin.read`: operation ID, status, the names of the query parameters,
+  the number of items returned, and the target account from the `id` path
+  parameter or the `account_id` filter.
+
+Account events are only written once the caller is identified, so a wrong
+password or missing token writes none. Lines never contain emails, filter
+values, tokens or content. They do contain account UUIDs, including the
+purged account's. Keep them in the log store, which is separate from the
+30-day purge. How long to keep them is an owner decision.
 
 ## Rollback
 

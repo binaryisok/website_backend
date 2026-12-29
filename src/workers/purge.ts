@@ -3,17 +3,22 @@ import { accountsPurged } from "../metrics.js";
 import { purgeArtifacts, retentionDays } from "./retention.js";
 import type { Pool } from "pg";
 import { transaction } from "../admission.js";
+import { audit } from "../audit.js";
 
 // One locked account per transaction. All current artifacts (including PDF
 // bytes) live in PostgreSQL, so there are no external object keys to remove.
-export async function purgeAccount(pool: Pool) {
+// The account.purged audit line is written only after the erasure commits.
+export async function purgeAccount(
+	pool: Pool,
+	requestId: string = randomUUID(),
+) {
 	const removed = await transaction(pool, async (db) => {
 		const {
 			rows: [account],
 		} = await db.query(`SELECT id FROM accounts WHERE pending_deletion
  AND deletion_requested_at <= now()-interval '30 days'
  ORDER BY deletion_requested_at LIMIT 1 FOR UPDATE SKIP LOCKED`);
-		if (!account) return false;
+		if (!account) return null;
 		let count = 0;
 		for (const sql of [
 			"DELETE FROM job_queue WHERE job_id IN (SELECT id FROM jobs WHERE account_id=$1)",
@@ -41,10 +46,22 @@ export async function purgeAccount(pool: Pool) {
 			"INSERT INTO deletion_audit(rows_removed,objects_removed) VALUES($1,0)",
 			[count],
 		);
-		return true;
+		return { id: account.id as string, count };
 	});
-	if (removed) accountsPurged.inc();
-	return removed;
+	if (!removed) return false;
+	accountsPurged.inc();
+	audit({
+		event: "account.purged",
+		outcome: "succeeded",
+		request_id: requestId,
+		actor_type: "system",
+		actor_id: null,
+		target_account_id: removed.id,
+		method: null,
+		route: "purge",
+		details: { rows_removed: removed.count },
+	});
+	return true;
 }
 
 export function startPurge(pool: Pool) {
@@ -54,10 +71,11 @@ export function startPurge(pool: Pool) {
 	let running: Promise<void>;
 	function run() {
 		running = (async () => {
+			const requestId = randomUUID();
 			const started = performance.now();
 			let status = "succeeded";
 			try {
-				while (!stopped && (await purgeAccount(pool))) {}
+				while (!stopped && (await purgeAccount(pool, requestId))) {}
 			} catch {
 				status = "failed";
 			}
@@ -70,7 +88,7 @@ export function startPurge(pool: Pool) {
 			}
 			console.info(
 				JSON.stringify({
-					request_id: randomUUID(),
+					request_id: requestId,
 					account_id: null,
 					route: "purge",
 					status,

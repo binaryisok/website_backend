@@ -1,6 +1,7 @@
 import { Type as T, type Static } from "@sinclair/typebox";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Pool } from "pg";
+import { auditAdminRead } from "./audit.js";
 import { requireAdmin } from "./auth.js";
 import { fault } from "./errors.js";
 import {
@@ -15,7 +16,8 @@ import {
 
 // Read-only operator views. Every route resolves the caller's role from
 // PostgreSQL and returns 403 to non-admins. Responses carry no tutor text,
-// job payloads, results, password material or refresh token IDs.
+// job payloads, results, password material or refresh token IDs. Every
+// attempt, allowed or not, writes one admin.read audit line (src/audit.ts).
 const tags = ["admin"];
 const security = [{ bearerAuth: [] }];
 const uuid = T.String({ format: "uuid" });
@@ -144,6 +146,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 	app.get<{ Querystring: Static<typeof accountQuery> }>(
 		"/v1/admin/accounts",
 		{
+			onResponse: auditAdminRead,
 			schema: {
 				operationId: "listAdminAccounts",
 				tags,
@@ -170,6 +173,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 				[req.query.email, req.query.role, req.query.plan, after, size + 1],
 			);
 			noStore(reply);
+			req.auditItems = Math.min(rows.length, size);
 			return paginate(
 				rows,
 				size,
@@ -182,6 +186,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 	app.get<{ Params: { id: string } }>(
 		"/v1/admin/accounts/:id",
 		{
+			onResponse: auditAdminRead,
 			schema: {
 				operationId: "getAdminAccount",
 				tags,
@@ -201,6 +206,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 			);
 			if (!row) throw fault(404, "NOT_FOUND", "Account not found");
 			noStore(reply);
+			req.auditItems = 1;
 			return row;
 		},
 	);
@@ -208,6 +214,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 	app.get<{ Querystring: Static<typeof jobQuery> }>(
 		"/v1/admin/jobs",
 		{
+			onResponse: auditAdminRead,
 			schema: {
 				operationId: "listAdminJobs",
 				tags,
@@ -245,6 +252,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 				],
 			);
 			noStore(reply);
+			req.auditItems = Math.min(rows.length, size);
 			return paginate(
 				rows,
 				size,
@@ -257,6 +265,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 	app.get<{ Querystring: Static<typeof usageQuery> }>(
 		"/v1/admin/usage",
 		{
+			onResponse: auditAdminRead,
 			schema: {
 				operationId: "getAdminUsage",
 				tags,
@@ -306,6 +315,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 				[...range, account],
 			);
 			noStore(reply);
+			req.auditItems = rows.length;
 			return { from: range[0], to: range[1], account_id: account, days: rows };
 		},
 	);

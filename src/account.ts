@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 import { transaction } from "./admission.js";
 import { fault } from "./errors.js";
 import { authenticate } from "./auth.js";
+import { auditSelf } from "./audit.js";
 
 const collections = {
 	sessions: "SELECT id,expires_at FROM sessions WHERE account_id=$1",
@@ -57,6 +58,21 @@ async function* exportData(pool: Pool, id: string) {
 	}
 }
 
+// The audit line is written once the stream ends: "succeeded" after the last
+// byte, "failed" when the query fails or the client disconnects first.
+async function* audited(
+	request: FastifyRequest,
+	source: AsyncIterable<string>,
+) {
+	let outcome: "succeeded" | "failed" = "failed";
+	try {
+		yield* source;
+		outcome = "succeeded";
+	} finally {
+		auditSelf(request, "account.export", outcome);
+	}
+}
+
 type PasswordRequest = FastifyRequest<{
 	Body: { email: string; password: string };
 }>;
@@ -76,17 +92,19 @@ export function accounts(
 	},
 ) {
 	const security = [{ bearerAuth: [] }];
-	function download(reply: FastifyReply, id: string) {
+	function download(request: FastifyRequest, reply: FastifyReply, id: string) {
+		const body = audited(request, exportData(pool, id));
 		return reply
 			.header("Cache-Control", "no-store")
 			.header("Content-Disposition", 'attachment; filename="account.json"')
 			.type("application/json")
-			.send(Readable.from(exportData(pool, id), { objectMode: false }));
+			.send(Readable.from(body, { objectMode: false }));
 	}
 	app.get(
 		"/v1/account/export",
 		{ schema: { security, response: { 200: snapshot } } },
-		async (request, reply) => download(reply, await authenticate(request)),
+		async (request, reply) =>
+			download(request, reply, await authenticate(request)),
 	);
 	app.post(
 		"/v1/account/export",
@@ -96,9 +114,11 @@ export function accounts(
 		},
 		async (request: PasswordRequest, reply) => {
 			const user = await checkPassword(request);
-			if (!user.restore_until)
+			if (!user.restore_until) {
+				auditSelf(request, "account.export", "rejected");
 				throw fault(409, "CONFLICT", "Use the signed-in export");
-			return download(reply, user.id);
+			}
+			return download(request, reply, user.id);
 		},
 	);
 	app.post(
@@ -120,6 +140,11 @@ export function accounts(
 ) INSERT INTO notification_outbox(event,account_id) SELECT 'account.restored',id FROM restored`,
 				[user.id],
 			);
+			auditSelf(
+				request,
+				"account.restored",
+				restored.rowCount ? "succeeded" : "rejected",
+			);
 			if (!restored.rowCount)
 				throw fault(409, "CONFLICT", "Account cannot be restored");
 			return reply.code(204).send();
@@ -137,15 +162,28 @@ export function accounts(
 		},
 		async (request, reply) => {
 			const id = await authenticate(request);
-			await transaction(pool, async (db) => {
-				await db.query(
+			const changes = await transaction(pool, async (db) => {
+				const requested = await db.query(
 					`WITH requested AS (
  UPDATE accounts SET deletion_requested_at=now() WHERE id=$1 AND NOT pending_deletion RETURNING id
 ) INSERT INTO notification_outbox(event,account_id) SELECT 'account.deletion_requested',id FROM requested`,
 					[id],
 				);
-				await db.query("DELETE FROM sessions WHERE account_id=$1", [id]);
+				const revoked = await db.query(
+					"DELETE FROM sessions WHERE account_id=$1",
+					[id],
+				);
+				return {
+					scheduled: Boolean(requested.rowCount),
+					sessions_revoked: revoked.rowCount ?? 0,
+				};
 			});
+			auditSelf(
+				request,
+				"account.deletion_requested",
+				changes.scheduled ? "succeeded" : "unchanged",
+				{ sessions_revoked: changes.sessions_revoked },
+			);
 			return reply.code(204).send();
 		},
 	);
