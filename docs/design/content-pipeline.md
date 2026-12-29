@@ -4,6 +4,8 @@ Status: proposed, 29 December 2026. Nothing in this document is implemented.
 Backlog items: CON-1, CON-2 and CON-3 in [IMPROVEMENTS.md](../IMPROVEMENTS.md#content-pipeline),
 with the write side of ADM-1 as a prerequisite. The read-only admin routes
 and `requireAdmin` from ADM-1 already exist.
+The CON-1 build specification, [question-bank.md](question-bank.md),
+refines steps 2, 3 and 5 and lists where it differs from this document.
 
 This document specifies how questions, previous-year papers (PYQs) and
 worksheets enter website_backend, how staff review them, what students can
