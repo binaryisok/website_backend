@@ -1,0 +1,4061 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: JEE Study Platform Public API
+  version: 2.0.0-draft.1
+  summary: Public HTTP contract for the JEE study platform (web, Android, iOS clients).
+  description: |
+    Draft contract for the platform rebuild. This file is the source of truth; generated
+    TypeScript and Kotlin clients come from it (see gen-ts.sh, gen-kotlin.sh) and CI gates
+    are described in gates.md.
+
+    ## Authentication
+    Every operation requires a Supabase access token (JWT, `Authorization: Bearer <token>`)
+    unless it declares `security: []`. The API verifies the token against the Supabase
+    project JWKS, requires `aud=authenticated`, and uses `sub` as the user id. Expired tokens
+    yield `401 token_expired`; clients refresh through Supabase and retry once.
+
+    ## Errors
+    Every non-2xx response body is the `Error` envelope `{code, message, details, request_id}`.
+    `code` is a closed enum (`ErrorCode`). Adding a value is a breaking change and needs a
+    major version. HTTP status mapping:
+
+    | code | status |
+    |---|---|
+    | bad_request, invalid_cursor | 400 |
+    | unauthenticated, token_expired | 401 |
+    | forbidden, plan_required | 403 |
+    | not_found | 404 |
+    | conflict, idempotency_key_reused, idempotency_in_progress, invalid_state | 409 |
+    | gone | 410 |
+    | payload_too_large | 413 |
+    | unsupported_media_type | 415 |
+    | validation_failed | 422 |
+    | quota_exceeded, rate_limited | 429 |
+    | internal_error | 500 |
+    | upstream_unavailable | 502 |
+    | service_unavailable | 503 |
+    | upstream_timeout | 504 |
+
+    `request_id` equals the `X-Request-Id` response header. Clients may send their own
+    `X-Request-Id` (UUID); otherwise the server assigns one.
+
+    ## Plans and quotas
+    Plans are `free`, `plus` and `pro`. Operations that consume a quota carry
+    `x-quota: <QuotaMetric>`; operations limited to paid plans carry `x-min-plan`.
+    Exceeding a quota returns `429 quota_exceeded` with
+    `details = {metric, limit, used, resets_at, upgrade_to}`. Calling a plan-gated operation
+    returns `403 plan_required` with `details = {required_plan, current_plan}`.
+    Quota-consuming responses include `X-Quota-Metric`, `X-Quota-Limit`, `X-Quota-Remaining`.
+    Current usage: `GET /me/quotas`. Plan catalogue: `GET /plans`.
+
+    ## Long-running work
+    Generation, evaluation, PDF and account operations return `202 Accepted` with a `Job`
+    and a `Location: /v1/jobs/{job_id}` header. Poll `GET /jobs/{job_id}` or stream
+    `GET /jobs/{job_id}/events` (SSE). On success `Job.result` references the produced resource.
+
+    ## Idempotency
+    Every POST that creates a job requires `Idempotency-Key` (8 to 128 chars, a UUIDv4 is
+    recommended). Keys are scoped per user and kept for 24 hours. Replaying the same key with
+    the same body returns the original response with `Idempotent-Replayed: true`. The same key
+    with a different body returns `409 idempotency_key_reused`; a replay while the first request
+    is still being processed returns `409 idempotency_in_progress`.
+
+    ## Pagination
+    List operations take `cursor` (opaque) and `limit` (1 to 100, default 20) and return
+    `{items, page: {has_more, next_cursor}}`. `next_cursor` is present only when `has_more`
+    is true. A malformed or expired cursor returns `400 invalid_cursor`.
+
+    ## Streaming
+    Server-Sent Events are used for job progress (`GET /jobs/{job_id}/events`) and for tutor
+    replies over HTTP (`POST /tutor/sessions/{session_id}/messages` with
+    `Accept: text/event-stream`). Each SSE event has `id`, `event` and a JSON `data` payload
+    matching the schema named in the operation. Clients resume with `Last-Event-ID`.
+    The server sends a `: keepalive` comment every 20 seconds.
+
+    ## Tutor WebSocket
+    Real-time tutoring (voice, tests, interrupts) uses WebSocket protocol v2 at
+    `wss://api.jeeprep.example/v1/tutor/ws`, specified in protocol.md. Frame schemas are
+    published here under `components.schemas.TutorClientFrame` and `TutorServerFrame` so
+    generated clients get the types. `GET /tutor/connection` returns the URL and parameters.
+  contact:
+    name: Platform contracts lane
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+externalDocs:
+  description: Tutor WebSocket protocol v2
+  url: ./protocol.md
+servers:
+  - url: https://api.jeeprep.example/v1
+    description: Production (placeholder host)
+  - url: https://staging-api.jeeprep.example/v1
+    description: Staging (placeholder host)
+  - url: http://localhost:8080/v1
+    description: Local development
+security:
+  - supabaseJwt: []
+x-websocket:
+  url: wss://api.jeeprep.example/v1/tutor/ws
+  subprotocol: jee-tutor.v2
+  protocol_version: 2
+  spec: ./protocol.md
+  client_frame_schema: '#/components/schemas/TutorClientFrame'
+  server_frame_schema: '#/components/schemas/TutorServerFrame'
+tags:
+  - name: system
+    description: Health and plan catalogue.
+  - name: auth
+    description: Supabase session introspection and revocation. Sign-in itself happens against Supabase.
+  - name: user
+    description: Profile, plan, quotas, data export and account deletion.
+  - name: tutor
+    description: AI tutor sessions over REST and SSE. Real-time use goes through the WebSocket protocol.
+    externalDocs:
+      description: Tutor WebSocket protocol v2
+      url: ./protocol.md
+  - name: content
+    description: Syllabus tree (subjects, chapters, topics) and search.
+  - name: question-bank
+    description: Curated question bank.
+  - name: pyq
+    description: Previous-year JEE Main and Advanced papers.
+  - name: assessments
+    description: Tests, attempts and answers.
+  - name: evaluations
+    description: Scored results for attempts and AI-marked subjective answers.
+  - name: lessons
+    description: Curated and generated lessons with progress tracking.
+  - name: roadmap
+    description: Personal study plan.
+  - name: mastery
+    description: Per-topic mastery estimates.
+  - name: flashcards
+    description: Decks, cards and spaced-repetition reviews.
+  - name: goals
+    description: User-defined study goals.
+  - name: pdf
+    description: PDF export and import.
+  - name: share
+    description: Public share links.
+  - name: media
+    description: Uploads and downloads through signed URLs.
+  - name: jobs
+    description: Long-running work.
+
+paths:
+  # ---------------------------------------------------------------- system
+  /healthz:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Liveness and readiness
+      security: []
+      responses:
+        '200':
+          description: Service is ready.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/Error' }
+  /plans:
+    get:
+      tags: [system]
+      operationId: listPlans
+      summary: Plan catalogue with quota limits
+      security: []
+      responses:
+        '200':
+          description: All plans.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Plan' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- auth
+  /auth/session:
+    get:
+      tags: [auth]
+      operationId: getAuthSession
+      summary: Introspect the presented Supabase token
+      responses:
+        '200':
+          description: Token is valid.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSession' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/session/revoke:
+    post:
+      tags: [auth]
+      operationId: revokeAuthSessions
+      summary: Sign out everywhere
+      description: Revokes the user's Supabase refresh tokens and closes open tutor WebSocket connections (close code 4401).
+      responses:
+        '204':
+          description: Revoked.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- user
+  /me:
+    get:
+      tags: [user]
+      operationId: getMe
+      summary: Current user profile
+      responses:
+        '200':
+          description: Profile.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [user]
+      operationId: updateMe
+      summary: Update profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserUpdate' }
+      responses:
+        '200':
+          description: Updated profile.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [user]
+      operationId: deleteMe
+      summary: Delete account and all data
+      description: Starts an `account.delete` job. The account is disabled immediately; data is purged when the job succeeds.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202': { $ref: '#/components/responses/JobAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Error' }
+  /me/plan:
+    get:
+      tags: [user]
+      operationId: getMyPlan
+      summary: Current plan and subscription state
+      responses:
+        '200':
+          description: Subscription.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Subscription' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /me/quotas:
+    get:
+      tags: [user]
+      operationId: listMyQuotas
+      summary: Quota usage for the current windows
+      responses:
+        '200':
+          description: One entry per metric.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [plan, items]
+                properties:
+                  plan: { $ref: '#/components/schemas/PlanId' }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/QuotaUsage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /me/export:
+    post:
+      tags: [user]
+      operationId: exportMyData
+      summary: Export all user data
+      description: Starts an `account.export` job. The result is a `media` resource (ZIP of JSON files).
+      x-quota: data_exports_monthly
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202': { $ref: '#/components/responses/JobAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- tutor
+  /tutor/connection:
+    get:
+      tags: [tutor]
+      operationId: getTutorConnection
+      summary: WebSocket connection parameters
+      description: Returns the WebSocket URL and protocol parameters. The protocol is specified in protocol.md.
+      externalDocs:
+        url: ./protocol.md
+      responses:
+        '200':
+          description: Connection parameters.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TutorConnection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /tutor/sessions:
+    get:
+      tags: [tutor]
+      operationId: listTutorSessions
+      summary: List tutor sessions, newest first
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: mode
+          in: query
+          schema: { $ref: '#/components/schemas/TutorMode' }
+      responses:
+        '200':
+          description: Page of sessions.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TutorSessionPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [tutor]
+      operationId: createTutorSession
+      summary: Start a tutor session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TutorSessionCreate' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TutorSession' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+  /tutor/sessions/{session_id}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [tutor]
+      operationId: getTutorSession
+      summary: Get a tutor session
+      responses:
+        '200':
+          description: Session.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TutorSession' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [tutor]
+      operationId: updateTutorSession
+      summary: Rename or archive a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TutorSessionUpdate' }
+      responses:
+        '200':
+          description: Updated.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TutorSession' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [tutor]
+      operationId: deleteTutorSession
+      summary: Delete a session and its messages
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /tutor/sessions/{session_id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [tutor]
+      operationId: listTutorMessages
+      summary: Message history, oldest first
+      description: Use `after_event_id` to backfill after a WebSocket resume fails with `resume_unavailable`.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: after_event_id
+          in: query
+          schema: { type: integer, format: int64, minimum: 0 }
+      responses:
+        '200':
+          description: Page of messages.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TutorMessagePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [tutor]
+      operationId: sendTutorMessage
+      summary: Send a message and receive the reply
+      description: |
+        Non-realtime alternative to the WebSocket. `client_message_id` makes the call idempotent:
+        resending the same id returns the existing reply (or re-attaches to the in-flight stream).
+        With `Accept: text/event-stream` the reply streams as `TutorStreamEvent`s; SSE event names
+        are the `type` values. With `Accept: application/json` the server waits and returns the
+        final assistant message.
+      x-quota: tutor_messages_daily
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TutorMessageCreate' }
+      responses:
+        '200':
+          description: Assistant reply.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            X-Quota-Metric: { $ref: '#/components/headers/X-Quota-Metric' }
+            X-Quota-Limit: { $ref: '#/components/headers/X-Quota-Limit' }
+            X-Quota-Remaining: { $ref: '#/components/headers/X-Quota-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TutorMessage' }
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE stream. Each `data:` line is a JSON `TutorStreamEvent`.
+              x-sse-event-schema: '#/components/schemas/TutorStreamEvent'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- content
+  /content/subjects:
+    get:
+      tags: [content]
+      operationId: listSubjects
+      summary: Subjects with chapter counts
+      responses:
+        '200':
+          description: The three JEE subjects.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/SubjectInfo' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /content/chapters:
+    get:
+      tags: [content]
+      operationId: listChapters
+      summary: List chapters
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/SubjectFilter'
+        - name: class_level
+          in: query
+          schema: { $ref: '#/components/schemas/ClassLevel' }
+      responses:
+        '200':
+          description: Page of chapters.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChapterPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /content/chapters/{chapter_id}:
+    get:
+      tags: [content]
+      operationId: getChapter
+      summary: Chapter with its topics
+      parameters:
+        - $ref: '#/components/parameters/ChapterId'
+      responses:
+        '200':
+          description: Chapter.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChapterDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /content/topics/{topic_id}:
+    get:
+      tags: [content]
+      operationId: getTopic
+      summary: Topic
+      parameters:
+        - $ref: '#/components/parameters/TopicId'
+      responses:
+        '200':
+          description: Topic.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Topic' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /content/search:
+    get:
+      tags: [content]
+      operationId: searchContent
+      summary: Full-text search across chapters, topics, lessons and questions
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 200 }
+        - name: kinds
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: array
+            uniqueItems: true
+            items: { $ref: '#/components/schemas/SearchHitKind' }
+        - $ref: '#/components/parameters/SubjectFilter'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Ranked hits.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SearchHitPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- question bank
+  /questions:
+    get:
+      tags: [question-bank]
+      operationId: listQuestions
+      summary: Browse the question bank
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/SubjectFilter'
+        - name: chapter_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: topic_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/QuestionType' }
+        - name: difficulty_min
+          in: query
+          schema: { $ref: '#/components/schemas/Difficulty' }
+        - name: difficulty_max
+          in: query
+          schema: { $ref: '#/components/schemas/Difficulty' }
+        - name: source
+          in: query
+          schema: { $ref: '#/components/schemas/QuestionSourceKind' }
+        - name: unattempted
+          in: query
+          description: Only questions the user has never answered.
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: Page of questions (no answer keys).
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuestionPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /questions/{question_id}:
+    get:
+      tags: [question-bank]
+      operationId: getQuestion
+      summary: Get a question (no answer key)
+      parameters:
+        - $ref: '#/components/parameters/QuestionId'
+      responses:
+        '200':
+          description: Question.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Question' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /questions/{question_id}/solution:
+    get:
+      tags: [question-bank]
+      operationId: getQuestionSolution
+      summary: Answer key and worked solution
+      description: Free plan users get the answer key; the worked solution needs `plus` or higher (field omitted otherwise). Returns `409 invalid_state` while the question is part of an in-progress attempt.
+      x-quota: solutions_viewed_daily
+      parameters:
+        - $ref: '#/components/parameters/QuestionId'
+      responses:
+        '200':
+          description: Solution.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            X-Quota-Metric: { $ref: '#/components/headers/X-Quota-Metric' }
+            X-Quota-Limit: { $ref: '#/components/headers/X-Quota-Limit' }
+            X-Quota-Remaining: { $ref: '#/components/headers/X-Quota-Remaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuestionSolution' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+  /questions/{question_id}/reports:
+    post:
+      tags: [question-bank]
+      operationId: reportQuestion
+      summary: Report an error in a question
+      parameters:
+        - $ref: '#/components/parameters/QuestionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QuestionReportCreate' }
+      responses:
+        '204':
+          description: Recorded.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- pyq
+  /pyq/papers:
+    get:
+      tags: [pyq]
+      operationId: listPyqPapers
+      summary: List previous-year papers
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: exam
+          in: query
+          schema: { $ref: '#/components/schemas/Exam' }
+        - name: year
+          in: query
+          schema: { type: integer, minimum: 2002, maximum: 2100 }
+      responses:
+        '200':
+          description: Page of papers, newest first.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PyqPaperPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /pyq/papers/{paper_id}:
+    get:
+      tags: [pyq]
+      operationId: getPyqPaper
+      summary: Paper with sections and question ids
+      parameters:
+        - $ref: '#/components/parameters/PaperId'
+      responses:
+        '200':
+          description: Paper.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PyqPaperDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /pyq/questions:
+    get:
+      tags: [pyq]
+      operationId: listPyqQuestions
+      summary: Previous-year questions filtered by syllabus
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/SubjectFilter'
+        - name: exam
+          in: query
+          schema: { $ref: '#/components/schemas/Exam' }
+        - name: year_from
+          in: query
+          schema: { type: integer, minimum: 2002, maximum: 2100 }
+        - name: year_to
+          in: query
+          schema: { type: integer, minimum: 2002, maximum: 2100 }
+        - name: chapter_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: topic_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Page of questions with `source.pyq` populated.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuestionPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- assessments
+  /assessments:
+    get:
+      tags: [assessments]
+      operationId: listAssessments
+      summary: List the user's assessments
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: kind
+          in: query
+          schema: { $ref: '#/components/schemas/AssessmentKind' }
+      responses:
+        '200':
+          description: Page of assessments.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssessmentPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [assessments]
+      operationId: createAssessment
+      summary: Build an assessment
+      description: Starts an `assessment.generate` job. `Job.result` is an `assessment` reference.
+      x-quota: assessments_generated_daily
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssessmentCreate' }
+      responses:
+        '202': { $ref: '#/components/responses/JobAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+  /assessments/{assessment_id}:
+    parameters:
+      - $ref: '#/components/parameters/AssessmentId'
+    get:
+      tags: [assessments]
+      operationId: getAssessment
+      summary: Get an assessment
+      responses:
+        '200':
+          description: Assessment.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Assessment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [assessments]
+      operationId: deleteAssessment
+      summary: Delete an assessment and its attempts
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /assessments/{assessment_id}/attempts:
+    parameters:
+      - $ref: '#/components/parameters/AssessmentId'
+    get:
+      tags: [assessments]
+      operationId: listAttempts
+      summary: Attempts for an assessment
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of attempts.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [assessments]
+      operationId: startAttempt
+      summary: Start an attempt
+      description: Returns `409 invalid_state` if an attempt for this assessment is already in progress (`details.attempt_id` names it).
+      responses:
+        '201':
+          description: Attempt started; the timer runs server-side from `started_at`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Attempt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Error' }
+  /attempts/{attempt_id}:
+    get:
+      tags: [assessments]
+      operationId: getAttempt
+      summary: Get an attempt with saved answers
+      parameters:
+        - $ref: '#/components/parameters/AttemptId'
+      responses:
+        '200':
+          description: Attempt.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Attempt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /attempts/{attempt_id}/answers/{question_id}:
+    put:
+      tags: [assessments]
+      operationId: saveAnswer
+      summary: Save or replace the answer to one question
+      description: Idempotent by path. Rejected with `409 invalid_state` once the attempt is submitted or past `deadline_at`. Last write wins by `client_updated_at`.
+      parameters:
+        - $ref: '#/components/parameters/AttemptId'
+        - $ref: '#/components/parameters/QuestionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnswerUpsert' }
+      responses:
+        '200':
+          description: Stored answer.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Answer' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+  /attempts/{attempt_id}/submit:
+    post:
+      tags: [assessments]
+      operationId: submitAttempt
+      summary: Submit an attempt for evaluation
+      description: Locks the attempt and starts an `evaluation.attempt` job. `Job.result` is an `evaluation` reference.
+      parameters:
+        - $ref: '#/components/parameters/AttemptId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202': { $ref: '#/components/responses/JobAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- evaluations
+  /evaluations:
+    get:
+      tags: [evaluations]
+      operationId: listEvaluations
+      summary: List evaluations, newest first
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: kind
+          in: query
+          schema: { $ref: '#/components/schemas/EvaluationKind' }
+        - name: attempt_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Page of evaluations.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EvaluationPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [evaluations]
+      operationId: createSubjectiveEvaluation
+      summary: AI-mark a handwritten or typed answer
+      description: Starts an `evaluation.subjective` job over uploaded answer images. `Job.result` is an `evaluation` reference.
+      x-quota: subjective_evaluations_daily
+      x-min-plan: plus
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubjectiveEvaluationCreate' }
+      responses:
+        '202': { $ref: '#/components/responses/JobAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+  /evaluations/{evaluation_id}:
+    get:
+      tags: [evaluations]
+      operationId: getEvaluation
+      summary: Get an evaluation
+      parameters:
+        - $ref: '#/components/parameters/EvaluationId'
+      responses:
+        '200':
+          description: Evaluation.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Evaluation' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- lessons
+  /lessons:
+    get:
+      tags: [lessons]
+      operationId: listLessons
+      summary: List lessons
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: topic_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: chapter_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: origin
+          in: query
+          schema: { $ref: '#/components/schemas/LessonOrigin' }
+      responses:
+        '200':
+          description: Page of lesson summaries.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LessonSummaryPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [lessons]
+      operationId: generateLesson
+      summary: Generate a personalised lesson
+      description: Starts a `lesson.generate` job. `Job.result` is a `lesson` reference. Job events stream sections as they are written.
+      x-quota: lessons_generated_daily
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LessonGenerate' }
+      responses:
+        '202': { $ref: '#/components/responses/JobAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+  /lessons/{lesson_id}:
+    get:
+      tags: [lessons]
+      operationId: getLesson
+      summary: Full lesson
+      parameters:
+        - $ref: '#/components/parameters/LessonId'
+      responses:
+        '200':
+          description: Lesson.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lesson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /lessons/{lesson_id}/progress:
+    parameters:
+      - $ref: '#/components/parameters/LessonId'
+    get:
+      tags: [lessons]
+      operationId: getLessonProgress
+      summary: User progress through a lesson
+      responses:
+        '200':
+          description: Progress.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LessonProgress' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      tags: [lessons]
+      operationId: updateLessonProgress
+      summary: Replace progress
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LessonProgressUpdate' }
+      responses:
+        '200':
+          description: Stored progress.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LessonProgress' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- roadmap
+  /roadmap:
+    get:
+      tags: [roadmap]
+      operationId: getRoadmap
+      summary: The user's active roadmap
+      description: Returns `404 not_found` when no roadmap has been generated yet.
+      responses:
+        '200':
+          description: Roadmap.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Roadmap' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /roadmap/generate:
+    post:
+      tags: [roadmap]
+      operationId: generateRoadmap
+      summary: Generate or regenerate the roadmap
+      description: Starts a `roadmap.generate` job. The new roadmap replaces the active one when the job succeeds; completed items are carried over.
+      x-quota: roadmap_generations_weekly
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoadmapGenerate' }
+      responses:
+        '202': { $ref: '#/components/responses/JobAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+  /roadmap/items/{item_id}:
+    patch:
+      tags: [roadmap]
+      operationId: updateRoadmapItem
+      summary: Mark a roadmap item done, skipped or rescheduled
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RoadmapItemUpdate' }
+      responses:
+        '200':
+          description: Updated item.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoadmapItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- mastery
+  /mastery/summary:
+    get:
+      tags: [mastery]
+      operationId: getMasterySummary
+      summary: Overall and per-subject mastery
+      responses:
+        '200':
+          description: Summary.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MasterySummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /mastery/topics:
+    get:
+      tags: [mastery]
+      operationId: listTopicMastery
+      summary: Per-topic mastery
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/SubjectFilter'
+        - name: chapter_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [weakest, strongest, recent]
+            default: weakest
+      responses:
+        '200':
+          description: Page of topic mastery records.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TopicMasteryPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /mastery/topics/{topic_id}:
+    get:
+      tags: [mastery]
+      operationId: getTopicMastery
+      summary: Mastery for one topic with history
+      parameters:
+        - $ref: '#/components/parameters/TopicId'
+      responses:
+        '200':
+          description: Topic mastery.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TopicMasteryDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- flashcards
+  /flashcards/decks:
+    get:
+      tags: [flashcards]
+      operationId: listDecks
+      summary: List decks
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/SubjectFilter'
+      responses:
+        '200':
+          description: Page of decks.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeckPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [flashcards]
+      operationId: createDeck
+      summary: Create an empty deck
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeckCreate' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deck' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+  /flashcards/decks/{deck_id}:
+    parameters:
+      - $ref: '#/components/parameters/DeckId'
+    get:
+      tags: [flashcards]
+      operationId: getDeck
+      summary: Get a deck
+      responses:
+        '200':
+          description: Deck.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deck' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [flashcards]
+      operationId: updateDeck
+      summary: Update a deck
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeckUpdate' }
+      responses:
+        '200':
+          description: Updated.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Deck' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [flashcards]
+      operationId: deleteDeck
+      summary: Delete a deck and its cards
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /flashcards/decks/{deck_id}/cards:
+    parameters:
+      - $ref: '#/components/parameters/DeckId'
+    get:
+      tags: [flashcards]
+      operationId: listCards
+      summary: Cards in a deck
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of cards.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CardPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [flashcards]
+      operationId: createCard
+      summary: Add a card
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardCreate' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Card' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+  /flashcards/decks/{deck_id}/generate:
+    post:
+      tags: [flashcards]
+      operationId: generateCards
+      summary: Generate cards into a deck
+      description: Starts a `flashcards.generate` job from topics, a lesson, or uploaded notes. `Job.result` is a `flashcard_deck` reference.
+      x-quota: flashcards_generated_daily
+      parameters:
+        - $ref: '#/components/parameters/DeckId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardGenerate' }
+      responses:
+        '202': { $ref: '#/components/responses/JobAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+  /flashcards/cards/{card_id}:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    patch:
+      tags: [flashcards]
+      operationId: updateCard
+      summary: Edit a card
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardUpdate' }
+      responses:
+        '200':
+          description: Updated.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Card' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [flashcards]
+      operationId: deleteCard
+      summary: Delete a card
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /flashcards/cards/{card_id}/reviews:
+    post:
+      tags: [flashcards]
+      operationId: reviewCard
+      summary: Record a spaced-repetition review
+      description: Idempotent on `client_review_id`; a replay returns the same scheduling result.
+      parameters:
+        - $ref: '#/components/parameters/CardId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardReviewCreate' }
+      responses:
+        '200':
+          description: Card with its new schedule.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Card' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+  /flashcards/due:
+    get:
+      tags: [flashcards]
+      operationId: listDueCards
+      summary: Cards due for review across decks, most overdue first
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: deck_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Page of due cards.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CardPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- goals
+  /goals:
+    get:
+      tags: [goals]
+      operationId: listGoals
+      summary: List goals
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/GoalStatus' }
+      responses:
+        '200':
+          description: Page of goals.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GoalPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [goals]
+      operationId: createGoal
+      summary: Create a goal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoalCreate' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Goal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+  /goals/{goal_id}:
+    parameters:
+      - $ref: '#/components/parameters/GoalId'
+    get:
+      tags: [goals]
+      operationId: getGoal
+      summary: Get a goal
+      responses:
+        '200':
+          description: Goal.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Goal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [goals]
+      operationId: updateGoal
+      summary: Update a goal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GoalUpdate' }
+      responses:
+        '200':
+          description: Updated.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Goal' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [goals]
+      operationId: deleteGoal
+      summary: Delete a goal
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- pdf
+  /pdf/exports:
+    post:
+      tags: [pdf]
+      operationId: createPdfExport
+      summary: Render a resource to PDF
+      description: Starts a `pdf.export` job. `Job.result` is a `media` reference; fetch it with `GET /media/{media_id}`.
+      x-quota: pdf_exports_daily
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PdfExportCreate' }
+      responses:
+        '202': { $ref: '#/components/responses/JobAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+  /pdf/imports:
+    post:
+      tags: [pdf]
+      operationId: createPdfImport
+      summary: Extract questions or notes from an uploaded PDF
+      description: Starts a `pdf.import` job over a completed `pdf_import` media upload. `Job.result` is an `assessment` (mode `questions`) or `flashcard_deck` (mode `flashcards`) reference.
+      x-quota: pdf_imports_daily
+      x-min-plan: plus
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PdfImportCreate' }
+      responses:
+        '202': { $ref: '#/components/responses/JobAccepted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- share
+  /shares:
+    get:
+      tags: [share]
+      operationId: listShares
+      summary: Share links the user created
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of shares.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SharePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [share]
+      operationId: createShare
+      summary: Create a public link to a resource
+      description: The shared view is a snapshot taken at creation time. Creating a second share for the same resource returns a new token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShareCreate' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Share' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+  /shares/{share_id}:
+    delete:
+      tags: [share]
+      operationId: revokeShare
+      summary: Revoke a share link
+      parameters:
+        - $ref: '#/components/parameters/ShareId'
+      responses:
+        '204':
+          description: Revoked; the public URL returns `410 gone`.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /public/shares/{token}:
+    get:
+      tags: [share]
+      operationId: getPublicShare
+      summary: Resolve a share link (no auth)
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{22,64}$' }
+      responses:
+        '200':
+          description: Shared snapshot.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicShare' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/Gone' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- media
+  /media/uploads:
+    post:
+      tags: [media]
+      operationId: createMediaUpload
+      summary: Reserve a media object and get a signed upload URL
+      description: Upload the bytes with the returned method, URL and headers, then call `POST /media/{media_id}/complete`. Unfinished uploads expire after `upload.expires_at`.
+      x-quota: media_storage_bytes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MediaUploadCreate' }
+      responses:
+        '201':
+          description: Reserved.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaUpload' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        default: { $ref: '#/components/responses/Error' }
+  /media/{media_id}:
+    parameters:
+      - $ref: '#/components/parameters/MediaId'
+    get:
+      tags: [media]
+      operationId: getMedia
+      summary: Media metadata with a short-lived download URL
+      responses:
+        '200':
+          description: Media.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Media' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [media]
+      operationId: deleteMedia
+      summary: Delete media
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Error' }
+  /media/{media_id}/complete:
+    post:
+      tags: [media]
+      operationId: completeMediaUpload
+      summary: Confirm an upload finished
+      description: The server checks size, content type and the optional SHA-256. Idempotent.
+      parameters:
+        - $ref: '#/components/parameters/MediaId'
+      responses:
+        '200':
+          description: Media is `ready` (or `processing` for audio transcoding).
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Media' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Error' }
+
+  # ---------------------------------------------------------------- jobs
+  /jobs:
+    get:
+      tags: [jobs]
+      operationId: listJobs
+      summary: List the user's jobs, newest first
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/JobStatus' }
+        - name: kind
+          in: query
+          schema: { $ref: '#/components/schemas/JobKind' }
+      responses:
+        '200':
+          description: Page of jobs.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Error' }
+  /jobs/{job_id}:
+    get:
+      tags: [jobs]
+      operationId: getJob
+      summary: Job status
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: Job.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+            Retry-After:
+              description: Suggested poll interval in seconds while the job is not terminal.
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /jobs/{job_id}/cancel:
+    post:
+      tags: [jobs]
+      operationId: cancelJob
+      summary: Request cancellation
+      description: Idempotent. Returns the job; `status` becomes `canceled` once workers stop. Terminal jobs are returned unchanged. Quota consumed by a canceled job is refunded only if it never reached `running`.
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: Job after the cancel request.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+  /jobs/{job_id}/events:
+    get:
+      tags: [jobs]
+      operationId: streamJobEvents
+      summary: Stream job progress (SSE)
+      description: |
+        Sends the current state as the first event, then each change. The stream ends after a
+        terminal event (`job.succeeded`, `job.failed`, `job.canceled`). SSE `event` is
+        `JobEvent.type`, `id` is `JobEvent.seq`, `data` is the JSON `JobEvent`.
+        Reconnect with `Last-Event-ID` to receive only later events.
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - name: Last-Event-ID
+          in: header
+          schema: { type: string, pattern: '^[0-9]{1,19}$' }
+      responses:
+        '200':
+          description: Event stream.
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE stream. Each `data:` line is a JSON `JobEvent`.
+              x-sse-event-schema: '#/components/schemas/JobEvent'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    supabaseJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth access token. Verified against the project JWKS; `aud` must be `authenticated`.
+
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque cursor from `page.next_cursor`.
+      schema: { type: string, minLength: 1, maxLength: 512 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated key; see "Idempotency" in the API description.
+      schema: { type: string, minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' }
+    SubjectFilter:
+      name: subject
+      in: query
+      schema: { $ref: '#/components/schemas/Subject' }
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ChapterId:
+      name: chapter_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TopicId:
+      name: topic_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    QuestionId:
+      name: question_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PaperId:
+      name: paper_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AssessmentId:
+      name: assessment_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AttemptId:
+      name: attempt_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    EvaluationId:
+      name: evaluation_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    LessonId:
+      name: lesson_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ItemId:
+      name: item_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DeckId:
+      name: deck_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CardId:
+      name: card_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    GoalId:
+      name: goal_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ShareId:
+      name: share_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    MediaId:
+      name: media_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    JobId:
+      name: job_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  headers:
+    X-Request-Id:
+      description: Request correlation id; equals `Error.request_id`.
+      schema: { type: string }
+    Location:
+      description: URL of the created resource or job.
+      schema: { type: string }
+    Idempotent-Replayed:
+      description: Present and `true` when the response is a replay of an earlier request with the same Idempotency-Key.
+      schema: { type: boolean }
+    Retry-After:
+      description: Seconds to wait before retrying.
+      schema: { type: integer, minimum: 0 }
+    RateLimit-Limit:
+      schema: { type: integer, minimum: 0 }
+    RateLimit-Remaining:
+      schema: { type: integer, minimum: 0 }
+    RateLimit-Reset:
+      description: Seconds until the rate-limit window resets.
+      schema: { type: integer, minimum: 0 }
+    X-Quota-Metric:
+      schema: { $ref: '#/components/schemas/QuotaMetric' }
+    X-Quota-Limit:
+      schema: { type: integer, format: int64, minimum: 0 }
+    X-Quota-Remaining:
+      schema: { type: integer, format: int64, minimum: 0 }
+
+  responses:
+    JobAccepted:
+      description: Job created (or replayed for the same Idempotency-Key).
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        Location: { $ref: '#/components/headers/Location' }
+        Idempotent-Replayed: { $ref: '#/components/headers/Idempotent-Replayed' }
+        X-Quota-Metric: { $ref: '#/components/headers/X-Quota-Metric' }
+        X-Quota-Limit: { $ref: '#/components/headers/X-Quota-Limit' }
+        X-Quota-Remaining: { $ref: '#/components/headers/X-Quota-Remaining' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Job' }
+    BadRequest:
+      description: '`bad_request` or `invalid_cursor`.'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: '`unauthenticated` or `token_expired`.'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        WWW-Authenticate:
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: '`forbidden` or `plan_required`.'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: '`not_found`. Also returned for resources owned by another user.'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: '`conflict`, `invalid_state`, `idempotency_key_reused` or `idempotency_in_progress`.'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Gone:
+      description: '`gone`.'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    PayloadTooLarge:
+      description: '`payload_too_large`.'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    UnsupportedMediaType:
+      description: '`unsupported_media_type`.'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationFailed:
+      description: '`validation_failed`; `details.fields` lists offending JSON pointers.'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: '`quota_exceeded` (plan quota) or `rate_limited` (abuse protection).'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        Retry-After: { $ref: '#/components/headers/Retry-After' }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimit-Limit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimit-Remaining' }
+        RateLimit-Reset: { $ref: '#/components/headers/RateLimit-Reset' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ServiceUnavailable:
+      description: '`service_unavailable`.'
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        Retry-After: { $ref: '#/components/headers/Retry-After' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Error:
+      description: Any other error. Body is always the `Error` envelope.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    # ------------------------------------------------------------ envelope
+    ErrorCode:
+      type: string
+      description: Closed set. Clients must treat the list as exhaustive for this major version.
+      enum:
+        - bad_request
+        - invalid_cursor
+        - unauthenticated
+        - token_expired
+        - forbidden
+        - plan_required
+        - not_found
+        - conflict
+        - invalid_state
+        - idempotency_key_reused
+        - idempotency_in_progress
+        - gone
+        - payload_too_large
+        - unsupported_media_type
+        - validation_failed
+        - quota_exceeded
+        - rate_limited
+        - internal_error
+        - upstream_unavailable
+        - service_unavailable
+        - upstream_timeout
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, details, request_id]
+      properties:
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message:
+          type: string
+          description: Human-readable, English, not for display logic.
+        details:
+          type: object
+          description: Code-specific machine-readable data (empty object when none). Documented keys per code in the API description.
+          additionalProperties: true
+        request_id: { type: string }
+    PageInfo:
+      type: object
+      additionalProperties: false
+      required: [has_more]
+      properties:
+        has_more: { type: boolean }
+        next_cursor:
+          type: string
+          description: Present only when `has_more` is true.
+    ResourceRef:
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type: { $ref: '#/components/schemas/ResourceType' }
+        id: { type: string, format: uuid }
+    ResourceType:
+      type: string
+      enum: [assessment, attempt, evaluation, lesson, roadmap, flashcard_deck, media, tutor_session, question, goal]
+    RichText:
+      type: object
+      additionalProperties: false
+      required: [format, body]
+      description: Markdown with KaTeX math (`$...$`, `$$...$$`). Images are referenced by media id as `![alt](media:<uuid>)`.
+      properties:
+        format:
+          type: string
+          enum: [markdown_katex]
+        body: { type: string, maxLength: 100000 }
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, version]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        version: { type: string }
+
+    # ------------------------------------------------------------ plans & quotas
+    PlanId:
+      type: string
+      enum: [free, plus, pro]
+    QuotaMetric:
+      type: string
+      enum:
+        - tutor_messages_daily
+        - tutor_voice_minutes_daily
+        - assessments_generated_daily
+        - subjective_evaluations_daily
+        - lessons_generated_daily
+        - flashcards_generated_daily
+        - roadmap_generations_weekly
+        - solutions_viewed_daily
+        - pdf_exports_daily
+        - pdf_imports_daily
+        - data_exports_monthly
+        - media_storage_bytes
+    QuotaWindow:
+      type: string
+      enum: [day, week, month, lifetime]
+    QuotaLimit:
+      type: object
+      additionalProperties: false
+      required: [metric, window, limit]
+      properties:
+        metric: { $ref: '#/components/schemas/QuotaMetric' }
+        window: { $ref: '#/components/schemas/QuotaWindow' }
+        limit:
+          type: integer
+          format: int64
+          minimum: -1
+          description: '-1 means unlimited; 0 means the feature is unavailable on this plan.'
+    Plan:
+      type: object
+      additionalProperties: false
+      required: [id, name, quotas, features]
+      properties:
+        id: { $ref: '#/components/schemas/PlanId' }
+        name: { type: string }
+        quotas:
+          type: array
+          items: { $ref: '#/components/schemas/QuotaLimit' }
+        features:
+          type: array
+          items: { $ref: '#/components/schemas/Feature' }
+    Feature:
+      type: string
+      enum: [tutor_voice, worked_solutions, subjective_evaluation, pdf_import, adaptive_tests, roadmap]
+    QuotaUsage:
+      type: object
+      additionalProperties: false
+      required: [metric, window, limit, used, remaining]
+      properties:
+        metric: { $ref: '#/components/schemas/QuotaMetric' }
+        window: { $ref: '#/components/schemas/QuotaWindow' }
+        limit: { type: integer, format: int64, minimum: -1 }
+        used: { type: integer, format: int64, minimum: 0 }
+        remaining:
+          type: integer
+          format: int64
+          minimum: -1
+          description: '-1 when unlimited.'
+        resets_at:
+          type: string
+          format: date-time
+          description: Absent for `lifetime` windows. Daily windows reset at 00:00 Asia/Kolkata.
+    Subscription:
+      type: object
+      additionalProperties: false
+      required: [plan, status]
+      properties:
+        plan: { $ref: '#/components/schemas/PlanId' }
+        status:
+          type: string
+          enum: [active, trialing, past_due, canceled, none]
+        current_period_end: { type: string, format: date-time }
+        cancel_at_period_end: { type: boolean }
+
+    # ------------------------------------------------------------ auth & user
+    AuthSession:
+      type: object
+      additionalProperties: false
+      required: [user_id, plan, expires_at, aal]
+      properties:
+        user_id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        phone: { type: string }
+        provider:
+          type: string
+          enum: [email, phone, google, apple]
+        plan: { $ref: '#/components/schemas/PlanId' }
+        expires_at: { type: string, format: date-time }
+        aal:
+          type: string
+          enum: [aal1, aal2]
+          description: Supabase authenticator assurance level.
+    Exam:
+      type: string
+      enum: [jee_main, jee_advanced]
+    Subject:
+      type: string
+      enum: [physics, chemistry, mathematics]
+    ClassLevel:
+      type: string
+      enum: ['11', '12', dropper]
+    Language:
+      type: string
+      enum: [en, hi, hinglish]
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, display_name, plan, target_exams, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string, maxLength: 80 }
+        avatar_media_id: { type: string, format: uuid }
+        plan: { $ref: '#/components/schemas/PlanId' }
+        class_level: { $ref: '#/components/schemas/ClassLevel' }
+        target_exams:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Exam' }
+        target_year: { type: integer, minimum: 2024, maximum: 2100 }
+        language: { $ref: '#/components/schemas/Language' }
+        timezone:
+          type: string
+          description: IANA zone name.
+          default: Asia/Kolkata
+        daily_study_minutes: { type: integer, minimum: 0, maximum: 1440 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    UserUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 80 }
+        avatar_media_id: { type: string, format: uuid }
+        class_level: { $ref: '#/components/schemas/ClassLevel' }
+        target_exams:
+          type: array
+          uniqueItems: true
+          minItems: 1
+          items: { $ref: '#/components/schemas/Exam' }
+        target_year: { type: integer, minimum: 2024, maximum: 2100 }
+        language: { $ref: '#/components/schemas/Language' }
+        timezone: { type: string, maxLength: 64 }
+        daily_study_minutes: { type: integer, minimum: 0, maximum: 1440 }
+
+    # ------------------------------------------------------------ jobs
+    JobKind:
+      type: string
+      enum:
+        - assessment.generate
+        - evaluation.attempt
+        - evaluation.subjective
+        - lesson.generate
+        - roadmap.generate
+        - flashcards.generate
+        - pdf.export
+        - pdf.import
+        - account.export
+        - account.delete
+    JobStatus:
+      type: string
+      enum: [queued, running, succeeded, failed, canceled]
+    Job:
+      type: object
+      additionalProperties: false
+      required: [id, kind, status, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/JobKind' }
+        status: { $ref: '#/components/schemas/JobStatus' }
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Best-effort fraction complete.
+        stage:
+          type: string
+          description: Short machine-readable stage name, e.g. `selecting_questions`.
+        result:
+          $ref: '#/components/schemas/ResourceRef'
+          description: Present when `status` is `succeeded`.
+        error:
+          $ref: '#/components/schemas/Error'
+          description: Present when `status` is `failed`.
+        cancel_requested: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        expires_at:
+          type: string
+          format: date-time
+          description: Job record is deleted after this time; produced resources are kept.
+    JobEventType:
+      type: string
+      enum: [job.state, job.progress, job.partial, job.succeeded, job.failed, job.canceled]
+    JobEvent:
+      type: object
+      additionalProperties: false
+      required: [seq, type, job]
+      properties:
+        seq:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Monotonic per job; used as the SSE `id`.
+        type: { $ref: '#/components/schemas/JobEventType' }
+        job: { $ref: '#/components/schemas/Job' }
+        partial:
+          type: object
+          additionalProperties: true
+          description: For `job.partial` only. Kind-specific incremental output, e.g. a finished lesson section `{section_index, section}`.
+    JobPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Job' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # ------------------------------------------------------------ tutor
+    TutorMode:
+      type: string
+      enum: [chat, practice, test, voice]
+    TutorConnection:
+      type: object
+      additionalProperties: false
+      required: [ws_url, subprotocol, protocol_version, heartbeat_interval_ms, auth_timeout_ms, max_frame_bytes]
+      properties:
+        ws_url: { type: string, format: uri }
+        subprotocol:
+          type: string
+          const: jee-tutor.v2
+        protocol_version:
+          type: integer
+          const: 2
+        heartbeat_interval_ms:
+          type: integer
+          const: 20000
+        auth_timeout_ms: { type: integer, minimum: 1000 }
+        max_frame_bytes: { type: integer, minimum: 1024 }
+        resume_window_ms:
+          type: integer
+          minimum: 0
+          description: How long after disconnect a session's event buffer is kept for resume.
+    TutorSessionCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { type: string, maxLength: 120 }
+        mode: { $ref: '#/components/schemas/TutorMode' }
+        subject: { $ref: '#/components/schemas/Subject' }
+        topic_id: { type: string, format: uuid }
+    TutorSessionUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        archived: { type: boolean }
+    TutorSession:
+      type: object
+      additionalProperties: false
+      required: [id, title, mode, archived, last_event_id, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        mode: { $ref: '#/components/schemas/TutorMode' }
+        subject: { $ref: '#/components/schemas/Subject' }
+        topic_id: { type: string, format: uuid }
+        archived: { type: boolean }
+        last_event_id:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Highest event id emitted in this session (shared sequence with the WebSocket).
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TutorSessionPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TutorSession' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    ContentPartType:
+      type: string
+      enum: [text, image, audio, question, hint, practice_set]
+    ContentPart:
+      type: object
+      additionalProperties: false
+      required: [type]
+      description: One part of a message. Which fields are set depends on `type`.
+      properties:
+        type: { $ref: '#/components/schemas/ContentPartType' }
+        text:
+          type: string
+          maxLength: 20000
+          description: '`text`, `hint`: Markdown with KaTeX.'
+        media_id:
+          type: string
+          format: uuid
+          description: '`image`, `audio`.'
+        transcript:
+          type: string
+          description: '`audio`: server-side transcript.'
+        question_id:
+          type: string
+          format: uuid
+          description: '`question`.'
+        question_ids:
+          type: array
+          items: { type: string, format: uuid }
+          description: '`practice_set`.'
+    TutorMessageCreate:
+      type: object
+      additionalProperties: false
+      required: [client_message_id, parts]
+      properties:
+        client_message_id:
+          type: string
+          format: uuid
+          description: Client-generated; deduplicated per session for 24 hours. Shared with the WebSocket.
+        parts:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items: { $ref: '#/components/schemas/ContentPart' }
+    TutorMessage:
+      type: object
+      additionalProperties: false
+      required: [id, session_id, role, parts, event_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        role:
+          type: string
+          enum: [user, assistant]
+        client_message_id: { type: string, format: uuid }
+        in_reply_to:
+          type: string
+          format: uuid
+          description: For assistant messages, the `client_message_id` answered.
+        parts:
+          type: array
+          items: { $ref: '#/components/schemas/ContentPart' }
+        status:
+          type: string
+          enum: [complete, interrupted, failed]
+        event_id: { type: integer, format: int64, minimum: 1 }
+        created_at: { type: string, format: date-time }
+    TutorMessagePage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TutorMessage' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    TutorStreamEventType:
+      type: string
+      enum: [message_start, message_delta, message_end, error]
+    TutorStreamEvent:
+      type: object
+      additionalProperties: false
+      required: [type, event_id]
+      description: SSE payload for `POST /tutor/sessions/{session_id}/messages`. Same semantics as the matching WebSocket server frames.
+      properties:
+        type: { $ref: '#/components/schemas/TutorStreamEventType' }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        message_id: { type: string, format: uuid }
+        delta: { type: string, description: '`message_delta`: text to append.' }
+        message:
+          $ref: '#/components/schemas/TutorMessage'
+          description: '`message_end`: the final message.'
+        error:
+          $ref: '#/components/schemas/Error'
+          description: '`error`: terminal error.'
+
+    # ---- WebSocket protocol v2 frames (see protocol.md). Not used by any HTTP operation.
+    TutorClientFrame:
+      description: Any frame a client may send on the tutor WebSocket. Frame 1 must be `auth`.
+      oneOf:
+        - $ref: '#/components/schemas/WsAuth'
+        - $ref: '#/components/schemas/WsText'
+        - $ref: '#/components/schemas/WsImageWithText'
+        - $ref: '#/components/schemas/WsAudioUtterance'
+        - $ref: '#/components/schemas/WsVoiceMode'
+        - $ref: '#/components/schemas/WsInterrupt'
+        - $ref: '#/components/schemas/WsStartTest'
+        - $ref: '#/components/schemas/WsSubmitAnswer'
+        - $ref: '#/components/schemas/WsPracticeRequest'
+        - $ref: '#/components/schemas/WsHintRequest'
+        - $ref: '#/components/schemas/WsNewChat'
+        - $ref: '#/components/schemas/WsPing'
+        - $ref: '#/components/schemas/WsPong'
+      discriminator:
+        propertyName: type
+        mapping:
+          auth: '#/components/schemas/WsAuth'
+          text: '#/components/schemas/WsText'
+          image_with_text: '#/components/schemas/WsImageWithText'
+          audio_utterance: '#/components/schemas/WsAudioUtterance'
+          voice_mode: '#/components/schemas/WsVoiceMode'
+          interrupt: '#/components/schemas/WsInterrupt'
+          start_test: '#/components/schemas/WsStartTest'
+          submit_answer: '#/components/schemas/WsSubmitAnswer'
+          practice_request: '#/components/schemas/WsPracticeRequest'
+          hint_request: '#/components/schemas/WsHintRequest'
+          new_chat: '#/components/schemas/WsNewChat'
+          ping: '#/components/schemas/WsPing'
+          pong: '#/components/schemas/WsPong'
+    WsAuth:
+      type: object
+      additionalProperties: false
+      required: [type, token, protocol_version, client]
+      properties:
+        type: { type: string, const: auth }
+        token: { type: string, description: Supabase access token. }
+        protocol_version: { type: integer, const: 2 }
+        session_id: { type: string, format: uuid, description: Attach to an existing session; omit to create one. }
+        last_event_id: { type: integer, format: int64, minimum: 0, description: Resume point; server replays events after it. }
+        client: { $ref: '#/components/schemas/WsClientInfo' }
+    WsClientInfo:
+      type: object
+      additionalProperties: false
+      required: [platform, app_version]
+      properties:
+        platform:
+          type: string
+          enum: [web, android, ios]
+        app_version: { type: string, maxLength: 32 }
+    WsText:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id, text]
+      properties:
+        type: { type: string, const: text }
+        client_message_id: { type: string, format: uuid }
+        text: { type: string, minLength: 1, maxLength: 20000 }
+    WsImageWithText:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id, media_ids]
+      properties:
+        type: { type: string, const: image_with_text }
+        client_message_id: { type: string, format: uuid }
+        media_ids:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: { type: string, format: uuid }
+        text: { type: string, maxLength: 20000 }
+    WsAudioUtterance:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id, utterance_id, seq, final, codec]
+      properties:
+        type: { type: string, const: audio_utterance }
+        client_message_id: { type: string, format: uuid, description: Same for every chunk of one utterance. }
+        utterance_id: { type: string, format: uuid }
+        seq: { type: integer, minimum: 0 }
+        final: { type: boolean }
+        codec:
+          type: string
+          enum: [opus_ogg, pcm16_16k]
+        audio_b64: { type: string, maxLength: 87384, description: Base64 audio chunk (max 64 KiB decoded). }
+        media_id: { type: string, format: uuid, description: 'Alternative to chunks: a completed `tutor_audio` upload.' }
+    WsVoiceMode:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id, enabled]
+      properties:
+        type: { type: string, const: voice_mode }
+        client_message_id: { type: string, format: uuid }
+        enabled: { type: boolean }
+        voice: { type: string, maxLength: 32 }
+        barge_in: { type: boolean, default: true }
+    WsInterrupt:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id]
+      properties:
+        type: { type: string, const: interrupt }
+        client_message_id: { type: string, format: uuid }
+        target_message_id: { type: string, format: uuid, description: Assistant message to stop; omit for the current one. }
+    WsStartTest:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id]
+      properties:
+        type: { type: string, const: start_test }
+        client_message_id: { type: string, format: uuid }
+        assessment_id: { type: string, format: uuid, description: Existing assessment; omit to let the tutor build one from `spec`. }
+        spec: { $ref: '#/components/schemas/AssessmentSpec' }
+    WsSubmitAnswer:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id, attempt_id, question_id, response]
+      properties:
+        type: { type: string, const: submit_answer }
+        client_message_id: { type: string, format: uuid }
+        attempt_id: { type: string, format: uuid }
+        question_id: { type: string, format: uuid }
+        response: { $ref: '#/components/schemas/AnswerResponse' }
+        time_spent_ms: { type: integer, minimum: 0 }
+    WsPracticeRequest:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id]
+      properties:
+        type: { type: string, const: practice_request }
+        client_message_id: { type: string, format: uuid }
+        topic_id: { type: string, format: uuid }
+        count: { type: integer, minimum: 1, maximum: 20, default: 5 }
+        difficulty: { $ref: '#/components/schemas/Difficulty' }
+    WsHintRequest:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id, question_id]
+      properties:
+        type: { type: string, const: hint_request }
+        client_message_id: { type: string, format: uuid }
+        question_id: { type: string, format: uuid }
+        level: { type: integer, minimum: 1, maximum: 3, description: '1 = nudge, 3 = near-solution.' }
+    WsNewChat:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id]
+      properties:
+        type: { type: string, const: new_chat }
+        client_message_id: { type: string, format: uuid }
+        mode: { $ref: '#/components/schemas/TutorMode' }
+        subject: { $ref: '#/components/schemas/Subject' }
+        topic_id: { type: string, format: uuid }
+    WsPing:
+      type: object
+      additionalProperties: false
+      required: [type, nonce]
+      properties:
+        type: { type: string, const: ping }
+        nonce: { type: string, maxLength: 64 }
+    WsPong:
+      type: object
+      additionalProperties: false
+      required: [type, nonce]
+      properties:
+        type: { type: string, const: pong }
+        nonce: { type: string, maxLength: 64 }
+
+    TutorServerFrame:
+      description: Any frame the server sends on the tutor WebSocket.
+      oneOf:
+        - $ref: '#/components/schemas/WsAuthOk'
+        - $ref: '#/components/schemas/WsAck'
+        - $ref: '#/components/schemas/WsMessageStart'
+        - $ref: '#/components/schemas/WsMessageDelta'
+        - $ref: '#/components/schemas/WsMessageEnd'
+        - $ref: '#/components/schemas/WsAudioChunk'
+        - $ref: '#/components/schemas/WsTranscript'
+        - $ref: '#/components/schemas/WsVoiceState'
+        - $ref: '#/components/schemas/WsInterrupted'
+        - $ref: '#/components/schemas/WsTestStarted'
+        - $ref: '#/components/schemas/WsAnswerResult'
+        - $ref: '#/components/schemas/WsPracticeSet'
+        - $ref: '#/components/schemas/WsHint'
+        - $ref: '#/components/schemas/WsChatCreated'
+        - $ref: '#/components/schemas/WsResumeComplete'
+        - $ref: '#/components/schemas/WsError'
+        - $ref: '#/components/schemas/WsPing'
+        - $ref: '#/components/schemas/WsPong'
+      discriminator:
+        propertyName: type
+        mapping:
+          auth_ok: '#/components/schemas/WsAuthOk'
+          ack: '#/components/schemas/WsAck'
+          message_start: '#/components/schemas/WsMessageStart'
+          message_delta: '#/components/schemas/WsMessageDelta'
+          message_end: '#/components/schemas/WsMessageEnd'
+          audio_chunk: '#/components/schemas/WsAudioChunk'
+          transcript: '#/components/schemas/WsTranscript'
+          voice_state: '#/components/schemas/WsVoiceState'
+          interrupted: '#/components/schemas/WsInterrupted'
+          test_started: '#/components/schemas/WsTestStarted'
+          answer_result: '#/components/schemas/WsAnswerResult'
+          practice_set: '#/components/schemas/WsPracticeSet'
+          hint: '#/components/schemas/WsHint'
+          chat_created: '#/components/schemas/WsChatCreated'
+          resume_complete: '#/components/schemas/WsResumeComplete'
+          error: '#/components/schemas/WsError'
+          ping: '#/components/schemas/WsPing'
+          pong: '#/components/schemas/WsPong'
+    WsAuthOk:
+      type: object
+      additionalProperties: false
+      required: [type, connection_id, session_id, user_id, heartbeat_interval_ms, last_event_id, resumed]
+      properties:
+        type: { type: string, const: auth_ok }
+        connection_id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        heartbeat_interval_ms: { type: integer, const: 20000 }
+        last_event_id: { type: integer, format: int64, minimum: 0 }
+        resumed: { type: boolean, description: True when replay of missed events follows. }
+        voice_mode: { type: boolean }
+    WsAck:
+      type: object
+      additionalProperties: false
+      required: [type, client_message_id, status]
+      properties:
+        type: { type: string, const: ack }
+        client_message_id: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [accepted, duplicate]
+        event_id: { type: integer, format: int64, minimum: 1, description: Event id of the stored user message. }
+    WsMessageStart:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, message_id, in_reply_to]
+      properties:
+        type: { type: string, const: message_start }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        message_id: { type: string, format: uuid }
+        in_reply_to: { type: string, format: uuid }
+    WsMessageDelta:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, message_id, delta]
+      properties:
+        type: { type: string, const: message_delta }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        message_id: { type: string, format: uuid }
+        delta: { type: string }
+    WsMessageEnd:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, message]
+      properties:
+        type: { type: string, const: message_end }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        message: { $ref: '#/components/schemas/TutorMessage' }
+    WsAudioChunk:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, message_id, seq, final, codec, audio_b64]
+      properties:
+        type: { type: string, const: audio_chunk }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        message_id: { type: string, format: uuid }
+        seq: { type: integer, minimum: 0 }
+        final: { type: boolean }
+        codec:
+          type: string
+          enum: [opus_ogg, pcm16_24k]
+        audio_b64: { type: string }
+    WsTranscript:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, utterance_id, text, final]
+      properties:
+        type: { type: string, const: transcript }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        utterance_id: { type: string, format: uuid }
+        text: { type: string }
+        final: { type: boolean }
+    WsVoiceState:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, enabled, state]
+      properties:
+        type: { type: string, const: voice_state }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        enabled: { type: boolean }
+        state:
+          type: string
+          enum: [idle, listening, thinking, speaking]
+    WsInterrupted:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, message_id]
+      properties:
+        type: { type: string, const: interrupted }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        message_id: { type: string, format: uuid }
+        in_reply_to: { type: string, format: uuid, description: The `interrupt` frame's client_message_id. }
+    WsTestStarted:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, in_reply_to, attempt]
+      properties:
+        type: { type: string, const: test_started }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        in_reply_to: { type: string, format: uuid }
+        attempt: { $ref: '#/components/schemas/Attempt' }
+        first_question: { $ref: '#/components/schemas/Question' }
+    WsAnswerResult:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, in_reply_to, question_id, verdict]
+      properties:
+        type: { type: string, const: answer_result }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        in_reply_to: { type: string, format: uuid }
+        question_id: { type: string, format: uuid }
+        verdict: { $ref: '#/components/schemas/Verdict' }
+        marks: { type: number }
+        next_question: { $ref: '#/components/schemas/Question' }
+        test_complete: { type: boolean }
+        evaluation_job_id: { type: string, format: uuid, description: Set on the last answer; follow it for the full evaluation. }
+    WsPracticeSet:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, in_reply_to, questions]
+      properties:
+        type: { type: string, const: practice_set }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        in_reply_to: { type: string, format: uuid }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/Question' }
+    WsHint:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, in_reply_to, question_id, level, hint]
+      properties:
+        type: { type: string, const: hint }
+        event_id: { type: integer, format: int64, minimum: 1 }
+        in_reply_to: { type: string, format: uuid }
+        question_id: { type: string, format: uuid }
+        level: { type: integer, minimum: 1, maximum: 3 }
+        hint: { $ref: '#/components/schemas/RichText' }
+    WsChatCreated:
+      type: object
+      additionalProperties: false
+      required: [type, event_id, in_reply_to, session]
+      properties:
+        type: { type: string, const: chat_created }
+        event_id: { type: integer, format: int64, minimum: 1, description: First event of the new session (always 1). }
+        in_reply_to: { type: string, format: uuid }
+        session: { $ref: '#/components/schemas/TutorSession' }
+    WsResumeComplete:
+      type: object
+      additionalProperties: false
+      required: [type, replayed, last_event_id]
+      properties:
+        type: { type: string, const: resume_complete }
+        replayed: { type: integer, minimum: 0 }
+        last_event_id: { type: integer, format: int64, minimum: 0 }
+    WsError:
+      type: object
+      additionalProperties: false
+      required: [type, error, fatal]
+      properties:
+        type: { type: string, const: error }
+        in_reply_to: { type: string, format: uuid }
+        fatal: { type: boolean, description: When true the server closes the socket right after this frame. }
+        ws_code: { $ref: '#/components/schemas/WsErrorCode' }
+        error: { $ref: '#/components/schemas/Error' }
+    WsErrorCode:
+      type: string
+      description: Protocol-level reason, complementing `Error.code`.
+      enum: [auth_required, auth_timeout, unsupported_version, malformed_frame, unknown_type, frame_too_large, resume_unavailable, heartbeat_timeout, session_busy, replaced]
+
+    # ------------------------------------------------------------ content
+    SubjectInfo:
+      type: object
+      additionalProperties: false
+      required: [subject, name, chapter_count]
+      properties:
+        subject: { $ref: '#/components/schemas/Subject' }
+        name: { type: string }
+        chapter_count: { type: integer, minimum: 0 }
+    Chapter:
+      type: object
+      additionalProperties: false
+      required: [id, subject, class_level, title, order, topic_count, exams]
+      properties:
+        id: { type: string, format: uuid }
+        subject: { $ref: '#/components/schemas/Subject' }
+        class_level: { $ref: '#/components/schemas/ClassLevel' }
+        title: { type: string }
+        order: { type: integer, minimum: 0 }
+        topic_count: { type: integer, minimum: 0 }
+        exams:
+          type: array
+          items: { $ref: '#/components/schemas/Exam' }
+          description: Exams whose syllabus includes this chapter.
+        weightage_percent:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Share of JEE Main marks over the last five years.
+    ChapterDetail:
+      type: object
+      additionalProperties: false
+      required: [chapter, topics]
+      properties:
+        chapter: { $ref: '#/components/schemas/Chapter' }
+        topics:
+          type: array
+          items: { $ref: '#/components/schemas/Topic' }
+    ChapterPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Chapter' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    Topic:
+      type: object
+      additionalProperties: false
+      required: [id, chapter_id, subject, title, order]
+      properties:
+        id: { type: string, format: uuid }
+        chapter_id: { type: string, format: uuid }
+        subject: { $ref: '#/components/schemas/Subject' }
+        title: { type: string }
+        order: { type: integer, minimum: 0 }
+        summary: { $ref: '#/components/schemas/RichText' }
+        prerequisite_topic_ids:
+          type: array
+          items: { type: string, format: uuid }
+    SearchHitKind:
+      type: string
+      enum: [chapter, topic, lesson, question]
+    SearchHit:
+      type: object
+      additionalProperties: false
+      required: [kind, id, title, score]
+      properties:
+        kind: { $ref: '#/components/schemas/SearchHitKind' }
+        id: { type: string, format: uuid }
+        title: { type: string }
+        snippet: { type: string, description: Plain text with `<em>` highlight markers. }
+        subject: { $ref: '#/components/schemas/Subject' }
+        score: { type: number }
+    SearchHitPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SearchHit' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # ------------------------------------------------------------ questions
+    QuestionType:
+      type: string
+      enum: [single_correct, multiple_correct, integer, numerical, matrix_match, assertion_reason, paragraph]
+    Difficulty:
+      type: integer
+      minimum: 1
+      maximum: 5
+    QuestionSourceKind:
+      type: string
+      enum: [bank, pyq, generated, imported]
+    QuestionOption:
+      type: object
+      additionalProperties: false
+      required: [id, label, content]
+      properties:
+        id: { type: string, maxLength: 8, description: 'Stable option id, e.g. `A`.' }
+        label: { type: string, maxLength: 8 }
+        content: { $ref: '#/components/schemas/RichText' }
+    PyqRef:
+      type: object
+      additionalProperties: false
+      required: [paper_id, exam, year]
+      properties:
+        paper_id: { type: string, format: uuid }
+        exam: { $ref: '#/components/schemas/Exam' }
+        year: { type: integer }
+        session: { type: string, description: 'e.g. `January`, `April`.' }
+        shift: { type: integer, minimum: 1, maximum: 2 }
+        paper_number: { type: integer, minimum: 1, maximum: 2, description: JEE Advanced paper 1 or 2. }
+        question_number: { type: integer, minimum: 1 }
+    QuestionSource:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { $ref: '#/components/schemas/QuestionSourceKind' }
+        pyq: { $ref: '#/components/schemas/PyqRef' }
+    Marking:
+      type: object
+      additionalProperties: false
+      required: [correct, incorrect, unattempted]
+      properties:
+        correct: { type: number }
+        incorrect: { type: number, description: Usually negative. }
+        unattempted: { type: number }
+        partial_per_option:
+          type: number
+          description: JEE Advanced multiple-correct partial marking per correct option chosen.
+    Question:
+      type: object
+      additionalProperties: false
+      required: [id, type, subject, chapter_id, topic_ids, difficulty, stem, source, marking]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/QuestionType' }
+        subject: { $ref: '#/components/schemas/Subject' }
+        chapter_id: { type: string, format: uuid }
+        topic_ids:
+          type: array
+          items: { type: string, format: uuid }
+        difficulty: { $ref: '#/components/schemas/Difficulty' }
+        stem: { $ref: '#/components/schemas/RichText' }
+        passage_id:
+          type: string
+          format: uuid
+          description: '`paragraph` questions sharing a passage.'
+        passage: { $ref: '#/components/schemas/RichText' }
+        options:
+          type: array
+          items: { $ref: '#/components/schemas/QuestionOption' }
+          description: Absent for `integer` and `numerical`.
+        matrix:
+          $ref: '#/components/schemas/MatrixSpec'
+          description: '`matrix_match` only.'
+        numeric_tolerance:
+          type: number
+          minimum: 0
+          description: '`numerical` only. Absolute tolerance used in marking.'
+        source: { $ref: '#/components/schemas/QuestionSource' }
+        marking: { $ref: '#/components/schemas/Marking' }
+        expected_time_s: { type: integer, minimum: 0 }
+    MatrixSpec:
+      type: object
+      additionalProperties: false
+      required: [rows, columns]
+      properties:
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/QuestionOption' }
+        columns:
+          type: array
+          items: { $ref: '#/components/schemas/QuestionOption' }
+    QuestionSolution:
+      type: object
+      additionalProperties: false
+      required: [question_id, answer]
+      properties:
+        question_id: { type: string, format: uuid }
+        answer: { $ref: '#/components/schemas/AnswerResponse' }
+        worked_solution:
+          $ref: '#/components/schemas/RichText'
+          description: Omitted on the free plan.
+        video_media_id: { type: string, format: uuid }
+    QuestionPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Question' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    QuestionReportCreate:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [wrong_answer, typo, unclear, missing_image, out_of_syllabus, other]
+        comment: { type: string, maxLength: 2000 }
+
+    # ------------------------------------------------------------ pyq
+    PyqPaper:
+      type: object
+      additionalProperties: false
+      required: [id, exam, year, title, question_count, duration_minutes, total_marks]
+      properties:
+        id: { type: string, format: uuid }
+        exam: { $ref: '#/components/schemas/Exam' }
+        year: { type: integer }
+        session: { type: string }
+        shift: { type: integer, minimum: 1, maximum: 2 }
+        paper_number: { type: integer, minimum: 1, maximum: 2 }
+        held_on: { type: string, format: date }
+        title: { type: string }
+        question_count: { type: integer, minimum: 0 }
+        duration_minutes: { type: integer, minimum: 1 }
+        total_marks: { type: number }
+    PyqPaperDetail:
+      type: object
+      additionalProperties: false
+      required: [paper, sections]
+      properties:
+        paper: { $ref: '#/components/schemas/PyqPaper' }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/AssessmentSection' }
+    PyqPaperPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PyqPaper' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # ------------------------------------------------------------ assessments
+    AssessmentKind:
+      type: string
+      enum: [custom, chapter_test, full_mock, pyq_paper, adaptive, imported]
+    AssessmentSpec:
+      type: object
+      additionalProperties: false
+      description: Selection rules. Ignored when `pyq_paper_id` is set.
+      properties:
+        exam: { $ref: '#/components/schemas/Exam' }
+        subjects:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Subject' }
+        chapter_ids:
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
+        topic_ids:
+          type: array
+          maxItems: 100
+          items: { type: string, format: uuid }
+        question_types:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/QuestionType' }
+        difficulty_min: { $ref: '#/components/schemas/Difficulty' }
+        difficulty_max: { $ref: '#/components/schemas/Difficulty' }
+        question_count: { type: integer, minimum: 1, maximum: 90 }
+        duration_minutes: { type: integer, minimum: 1, maximum: 360 }
+        include_pyq: { type: boolean, default: true }
+        exclude_attempted: { type: boolean, default: false }
+        pyq_paper_id: { type: string, format: uuid }
+    AssessmentCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, spec]
+      properties:
+        kind: { $ref: '#/components/schemas/AssessmentKind' }
+        title: { type: string, maxLength: 120 }
+        spec: { $ref: '#/components/schemas/AssessmentSpec' }
+    AssessmentSection:
+      type: object
+      additionalProperties: false
+      required: [id, title, question_ids, marking]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        subject: { $ref: '#/components/schemas/Subject' }
+        question_ids:
+          type: array
+          items: { type: string, format: uuid }
+        marking: { $ref: '#/components/schemas/Marking' }
+        max_attempted:
+          type: integer
+          minimum: 1
+          description: JEE Main section B style "attempt any N".
+    Assessment:
+      type: object
+      additionalProperties: false
+      required: [id, kind, title, duration_minutes, total_marks, question_count, sections, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/AssessmentKind' }
+        title: { type: string }
+        exam: { $ref: '#/components/schemas/Exam' }
+        duration_minutes: { type: integer, minimum: 1 }
+        total_marks: { type: number }
+        question_count: { type: integer, minimum: 0 }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/AssessmentSection' }
+        spec: { $ref: '#/components/schemas/AssessmentSpec' }
+        created_at: { type: string, format: date-time }
+    AssessmentPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Assessment' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    AttemptStatus:
+      type: string
+      enum: [in_progress, submitted, evaluated, expired]
+    AnswerResponse:
+      type: object
+      additionalProperties: false
+      description: Set exactly the field matching the question type. `value` is a decimal string to avoid float rounding.
+      properties:
+        option_ids:
+          type: array
+          uniqueItems: true
+          items: { type: string, maxLength: 8 }
+          description: single_correct, multiple_correct, assertion_reason, paragraph.
+        value:
+          type: string
+          pattern: '^-?[0-9]+(\.[0-9]+)?$'
+          description: integer, numerical.
+          examples: ['42', '-3.75']
+        matches:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string, maxLength: 8 }
+          description: matrix_match. Row id to column ids.
+    AnswerUpsert:
+      type: object
+      additionalProperties: false
+      required: [client_updated_at]
+      properties:
+        response:
+          $ref: '#/components/schemas/AnswerResponse'
+          description: Omit to clear the answer.
+        marked_for_review: { type: boolean }
+        time_spent_ms: { type: integer, minimum: 0 }
+        client_updated_at: { type: string, format: date-time }
+    Answer:
+      type: object
+      additionalProperties: false
+      required: [question_id, marked_for_review, time_spent_ms, updated_at]
+      properties:
+        question_id: { type: string, format: uuid }
+        response: { $ref: '#/components/schemas/AnswerResponse' }
+        marked_for_review: { type: boolean }
+        time_spent_ms: { type: integer, minimum: 0 }
+        updated_at: { type: string, format: date-time }
+    Attempt:
+      type: object
+      additionalProperties: false
+      required: [id, assessment_id, status, started_at, deadline_at, answers]
+      properties:
+        id: { type: string, format: uuid }
+        assessment_id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/AttemptStatus' }
+        started_at: { type: string, format: date-time }
+        deadline_at: { type: string, format: date-time }
+        submitted_at: { type: string, format: date-time }
+        answers:
+          type: array
+          items: { $ref: '#/components/schemas/Answer' }
+        evaluation_id: { type: string, format: uuid }
+        tutor_session_id:
+          type: string
+          format: uuid
+          description: Set when the attempt was started from the tutor (`start_test`).
+    AttemptPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Attempt' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # ------------------------------------------------------------ evaluations
+    EvaluationKind:
+      type: string
+      enum: [attempt, subjective]
+    Verdict:
+      type: string
+      enum: [correct, incorrect, partial, unattempted, needs_review]
+    QuestionEvaluation:
+      type: object
+      additionalProperties: false
+      required: [question_id, verdict, marks]
+      properties:
+        question_id: { type: string, format: uuid }
+        verdict: { $ref: '#/components/schemas/Verdict' }
+        marks: { type: number }
+        time_spent_ms: { type: integer, minimum: 0 }
+        feedback: { $ref: '#/components/schemas/RichText' }
+        mistake_type:
+          type: string
+          enum: [conceptual, calculation, misread, time_pressure, guess]
+    SectionScore:
+      type: object
+      additionalProperties: false
+      required: [section_id, score, max_score]
+      properties:
+        section_id: { type: string }
+        subject: { $ref: '#/components/schemas/Subject' }
+        score: { type: number }
+        max_score: { type: number }
+        correct: { type: integer, minimum: 0 }
+        incorrect: { type: integer, minimum: 0 }
+        unattempted: { type: integer, minimum: 0 }
+    Evaluation:
+      type: object
+      additionalProperties: false
+      required: [id, kind, score, max_score, questions, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/EvaluationKind' }
+        attempt_id: { type: string, format: uuid }
+        assessment_id: { type: string, format: uuid }
+        score: { type: number }
+        max_score: { type: number }
+        accuracy: { type: number, minimum: 0, maximum: 1 }
+        percentile_estimate: { type: number, minimum: 0, maximum: 100 }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/SectionScore' }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/QuestionEvaluation' }
+        insights:
+          type: array
+          items: { $ref: '#/components/schemas/RichText' }
+        mastery_updated_topic_ids:
+          type: array
+          items: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+    EvaluationPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Evaluation' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    SubjectiveEvaluationCreate:
+      type: object
+      additionalProperties: false
+      required: [question_id]
+      properties:
+        question_id: { type: string, format: uuid }
+        answer_media_ids:
+          type: array
+          maxItems: 6
+          items: { type: string, format: uuid }
+          description: Completed `answer_sheet` uploads (photos of working).
+        answer_text: { type: string, maxLength: 20000 }
+
+    # ------------------------------------------------------------ lessons
+    LessonOrigin:
+      type: string
+      enum: [curated, generated]
+    LessonLevel:
+      type: string
+      enum: [foundation, standard, advanced]
+    LessonSectionKind:
+      type: string
+      enum: [concept, worked_example, check_question, common_mistakes, summary]
+    LessonSection:
+      type: object
+      additionalProperties: false
+      required: [id, kind, content]
+      properties:
+        id: { type: string }
+        kind: { $ref: '#/components/schemas/LessonSectionKind' }
+        title: { type: string }
+        content: { $ref: '#/components/schemas/RichText' }
+        question_ids:
+          type: array
+          items: { type: string, format: uuid }
+    LessonSummary:
+      type: object
+      additionalProperties: false
+      required: [id, topic_id, title, origin, level, estimated_minutes, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        topic_id: { type: string, format: uuid }
+        title: { type: string }
+        origin: { $ref: '#/components/schemas/LessonOrigin' }
+        level: { $ref: '#/components/schemas/LessonLevel' }
+        estimated_minutes: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+    Lesson:
+      type: object
+      additionalProperties: false
+      required: [id, topic_id, title, origin, level, estimated_minutes, sections, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        topic_id: { type: string, format: uuid }
+        title: { type: string }
+        origin: { $ref: '#/components/schemas/LessonOrigin' }
+        level: { $ref: '#/components/schemas/LessonLevel' }
+        estimated_minutes: { type: integer, minimum: 1 }
+        sections:
+          type: array
+          items: { $ref: '#/components/schemas/LessonSection' }
+        created_at: { type: string, format: date-time }
+    LessonSummaryPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/LessonSummary' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    LessonGenerate:
+      type: object
+      additionalProperties: false
+      required: [topic_id]
+      properties:
+        topic_id: { type: string, format: uuid }
+        level: { $ref: '#/components/schemas/LessonLevel' }
+        focus: { type: string, maxLength: 500, description: 'Free-text emphasis, e.g. "rotational equilibrium problems".' }
+        language: { $ref: '#/components/schemas/Language' }
+    LessonProgress:
+      type: object
+      additionalProperties: false
+      required: [lesson_id, completed_section_ids, completed, updated_at]
+      properties:
+        lesson_id: { type: string, format: uuid }
+        completed_section_ids:
+          type: array
+          items: { type: string }
+        completed: { type: boolean }
+        updated_at: { type: string, format: date-time }
+    LessonProgressUpdate:
+      type: object
+      additionalProperties: false
+      required: [completed_section_ids]
+      properties:
+        completed_section_ids:
+          type: array
+          uniqueItems: true
+          items: { type: string }
+        completed: { type: boolean }
+
+    # ------------------------------------------------------------ roadmap
+    RoadmapGenerate:
+      type: object
+      additionalProperties: false
+      required: [exam, target_date, weekly_hours]
+      properties:
+        exam: { $ref: '#/components/schemas/Exam' }
+        target_date: { type: string, format: date }
+        weekly_hours: { type: integer, minimum: 1, maximum: 100 }
+        priorities:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Subject' }
+        exclude_chapter_ids:
+          type: array
+          items: { type: string, format: uuid }
+    RoadmapItemKind:
+      type: string
+      enum: [lesson, practice, test, revision, flashcards]
+    RoadmapItemStatus:
+      type: string
+      enum: [pending, done, skipped]
+    RoadmapItem:
+      type: object
+      additionalProperties: false
+      required: [id, kind, title, status, scheduled_for, estimated_minutes]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/RoadmapItemKind' }
+        title: { type: string }
+        topic_id: { type: string, format: uuid }
+        target: { $ref: '#/components/schemas/ResourceRef' }
+        status: { $ref: '#/components/schemas/RoadmapItemStatus' }
+        scheduled_for: { type: string, format: date }
+        estimated_minutes: { type: integer, minimum: 1 }
+        completed_at: { type: string, format: date-time }
+    RoadmapItemUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        status: { $ref: '#/components/schemas/RoadmapItemStatus' }
+        scheduled_for: { type: string, format: date }
+    RoadmapWeek:
+      type: object
+      additionalProperties: false
+      required: [index, starts_on, items]
+      properties:
+        index: { type: integer, minimum: 0 }
+        starts_on: { type: string, format: date }
+        focus: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/RoadmapItem' }
+    Roadmap:
+      type: object
+      additionalProperties: false
+      required: [id, exam, target_date, weekly_hours, weeks, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        exam: { $ref: '#/components/schemas/Exam' }
+        target_date: { type: string, format: date }
+        weekly_hours: { type: integer, minimum: 1 }
+        weeks:
+          type: array
+          items: { $ref: '#/components/schemas/RoadmapWeek' }
+        on_track: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    # ------------------------------------------------------------ mastery
+    MasteryTrend:
+      type: string
+      enum: [improving, steady, declining, new]
+    TopicMastery:
+      type: object
+      additionalProperties: false
+      required: [topic_id, chapter_id, subject, score, confidence, questions_attempted, trend]
+      properties:
+        topic_id: { type: string, format: uuid }
+        chapter_id: { type: string, format: uuid }
+        subject: { $ref: '#/components/schemas/Subject' }
+        topic_title: { type: string }
+        score: { type: number, minimum: 0, maximum: 1, description: Estimated probability of answering a typical JEE question on the topic correctly. }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        questions_attempted: { type: integer, minimum: 0 }
+        trend: { $ref: '#/components/schemas/MasteryTrend' }
+        last_practiced_at: { type: string, format: date-time }
+    MasteryPoint:
+      type: object
+      additionalProperties: false
+      required: [at, score]
+      properties:
+        at: { type: string, format: date-time }
+        score: { type: number, minimum: 0, maximum: 1 }
+        cause: { $ref: '#/components/schemas/ResourceRef' }
+    TopicMasteryDetail:
+      type: object
+      additionalProperties: false
+      required: [mastery, history]
+      properties:
+        mastery: { $ref: '#/components/schemas/TopicMastery' }
+        history:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/MasteryPoint' }
+        recommended:
+          type: array
+          items: { $ref: '#/components/schemas/ResourceRef' }
+    SubjectMastery:
+      type: object
+      additionalProperties: false
+      required: [subject, score, topics_started, topics_total]
+      properties:
+        subject: { $ref: '#/components/schemas/Subject' }
+        score: { type: number, minimum: 0, maximum: 1 }
+        topics_started: { type: integer, minimum: 0 }
+        topics_total: { type: integer, minimum: 0 }
+    MasterySummary:
+      type: object
+      additionalProperties: false
+      required: [overall, subjects, updated_at]
+      properties:
+        overall: { type: number, minimum: 0, maximum: 1 }
+        subjects:
+          type: array
+          items: { $ref: '#/components/schemas/SubjectMastery' }
+        weakest_topic_ids:
+          type: array
+          maxItems: 10
+          items: { type: string, format: uuid }
+        updated_at: { type: string, format: date-time }
+    TopicMasteryPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TopicMastery' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # ------------------------------------------------------------ flashcards
+    Deck:
+      type: object
+      additionalProperties: false
+      required: [id, title, card_count, due_count, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        subject: { $ref: '#/components/schemas/Subject' }
+        topic_ids:
+          type: array
+          items: { type: string, format: uuid }
+        card_count: { type: integer, minimum: 0 }
+        due_count: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DeckCreate:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        subject: { $ref: '#/components/schemas/Subject' }
+        topic_ids:
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
+    DeckUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        subject: { $ref: '#/components/schemas/Subject' }
+        topic_ids:
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
+    DeckPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Deck' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    SrsState:
+      type: object
+      additionalProperties: false
+      required: [due_at, interval_days, ease, reps, lapses]
+      properties:
+        due_at: { type: string, format: date-time }
+        interval_days: { type: number, minimum: 0 }
+        ease: { type: number, minimum: 1.3 }
+        reps: { type: integer, minimum: 0 }
+        lapses: { type: integer, minimum: 0 }
+    Card:
+      type: object
+      additionalProperties: false
+      required: [id, deck_id, front, back, srs, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        deck_id: { type: string, format: uuid }
+        front: { $ref: '#/components/schemas/RichText' }
+        back: { $ref: '#/components/schemas/RichText' }
+        tags:
+          type: array
+          items: { type: string, maxLength: 40 }
+        topic_id: { type: string, format: uuid }
+        srs: { $ref: '#/components/schemas/SrsState' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CardCreate:
+      type: object
+      additionalProperties: false
+      required: [front, back]
+      properties:
+        front: { $ref: '#/components/schemas/RichText' }
+        back: { $ref: '#/components/schemas/RichText' }
+        tags:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 40 }
+        topic_id: { type: string, format: uuid }
+    CardUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        front: { $ref: '#/components/schemas/RichText' }
+        back: { $ref: '#/components/schemas/RichText' }
+        tags:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 40 }
+        topic_id: { type: string, format: uuid }
+    CardPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Card' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    CardReviewCreate:
+      type: object
+      additionalProperties: false
+      required: [client_review_id, rating, reviewed_at]
+      properties:
+        client_review_id: { type: string, format: uuid }
+        rating:
+          type: string
+          enum: [again, hard, good, easy]
+        reviewed_at: { type: string, format: date-time }
+        duration_ms: { type: integer, minimum: 0 }
+    CardGenerate:
+      type: object
+      additionalProperties: false
+      description: Provide at least one source.
+      minProperties: 1
+      properties:
+        topic_ids:
+          type: array
+          maxItems: 20
+          items: { type: string, format: uuid }
+        lesson_id: { type: string, format: uuid }
+        media_id: { type: string, format: uuid, description: Completed `notes` upload (image or PDF). }
+        max_cards: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+    # ------------------------------------------------------------ goals
+    GoalKind:
+      type: string
+      enum: [study_minutes, questions_solved, mock_score, topic_mastery, streak_days, custom]
+    GoalPeriod:
+      type: string
+      enum: [daily, weekly, once]
+    GoalStatus:
+      type: string
+      enum: [active, achieved, missed, abandoned]
+    Goal:
+      type: object
+      additionalProperties: false
+      required: [id, kind, title, target_value, current_value, period, status, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/GoalKind' }
+        title: { type: string }
+        target_value: { type: number }
+        current_value: { type: number, description: Computed by the server except for `custom` goals. }
+        period: { $ref: '#/components/schemas/GoalPeriod' }
+        due_on: { type: string, format: date }
+        topic_id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/GoalStatus' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    GoalCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, title, target_value, period]
+      properties:
+        kind: { $ref: '#/components/schemas/GoalKind' }
+        title: { type: string, minLength: 1, maxLength: 120 }
+        target_value: { type: number, exclusiveMinimum: 0 }
+        period: { $ref: '#/components/schemas/GoalPeriod' }
+        due_on: { type: string, format: date }
+        topic_id: { type: string, format: uuid, description: Required for `topic_mastery`. }
+    GoalUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        target_value: { type: number, exclusiveMinimum: 0 }
+        current_value: { type: number, minimum: 0, description: Only for `custom` goals. }
+        due_on: { type: string, format: date }
+        status:
+          type: string
+          enum: [active, abandoned]
+    GoalPage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Goal' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+
+    # ------------------------------------------------------------ pdf
+    PdfExportCreate:
+      type: object
+      additionalProperties: false
+      required: [source]
+      properties:
+        source: { $ref: '#/components/schemas/ResourceRef' }
+        include_solutions: { type: boolean, default: false }
+        paper_size:
+          type: string
+          enum: [a4, letter]
+          default: a4
+    PdfImportCreate:
+      type: object
+      additionalProperties: false
+      required: [media_id, mode]
+      properties:
+        media_id: { type: string, format: uuid }
+        mode:
+          type: string
+          enum: [questions, flashcards]
+        subject: { $ref: '#/components/schemas/Subject' }
+        page_range:
+          type: string
+          pattern: '^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$'
+          description: e.g. `1-5,8`.
+
+    # ------------------------------------------------------------ share
+    ShareCreate:
+      type: object
+      additionalProperties: false
+      required: [resource]
+      properties:
+        resource: { $ref: '#/components/schemas/ResourceRef' }
+        expires_in_days: { type: integer, minimum: 1, maximum: 365 }
+    Share:
+      type: object
+      additionalProperties: false
+      required: [id, token, url, resource, view_count, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        token: { type: string }
+        url: { type: string, format: uri }
+        resource: { $ref: '#/components/schemas/ResourceRef' }
+        view_count: { type: integer, minimum: 0 }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    SharePage:
+      type: object
+      additionalProperties: false
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Share' }
+        page: { $ref: '#/components/schemas/PageInfo' }
+    PublicShare:
+      type: object
+      additionalProperties: false
+      required: [resource_type, owner_display_name, snapshot, created_at]
+      properties:
+        resource_type: { $ref: '#/components/schemas/ResourceType' }
+        owner_display_name: { type: string }
+        snapshot:
+          type: object
+          additionalProperties: true
+          description: Redacted copy of the resource at share time, shaped like the resource's own schema (e.g. `Evaluation`). Answer keys are removed from shared assessments.
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+
+    # ------------------------------------------------------------ media
+    MediaPurpose:
+      type: string
+      enum: [tutor_image, tutor_audio, answer_sheet, pdf_import, notes, avatar, export]
+    MediaStatus:
+      type: string
+      enum: [pending_upload, processing, ready, failed]
+    MediaUploadCreate:
+      type: object
+      additionalProperties: false
+      required: [purpose, content_type, size_bytes]
+      properties:
+        purpose: { $ref: '#/components/schemas/MediaPurpose' }
+        content_type:
+          type: string
+          enum: [image/jpeg, image/png, image/webp, image/heic, audio/ogg, audio/webm, audio/mp4, audio/wav, application/pdf]
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 52428800
+          description: Max 50 MiB (PDF); images 10 MiB; audio 25 MiB.
+        filename: { type: string, maxLength: 255 }
+        sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+    SignedRequest:
+      type: object
+      additionalProperties: false
+      required: [method, url, headers, expires_at]
+      properties:
+        method:
+          type: string
+          enum: [PUT]
+        url: { type: string, format: uri }
+        headers:
+          type: object
+          additionalProperties: { type: string }
+        expires_at: { type: string, format: date-time }
+    Media:
+      type: object
+      additionalProperties: false
+      required: [id, purpose, content_type, size_bytes, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        purpose: { $ref: '#/components/schemas/MediaPurpose' }
+        content_type: { type: string }
+        size_bytes: { type: integer, format: int64, minimum: 0 }
+        status: { $ref: '#/components/schemas/MediaStatus' }
+        filename: { type: string }
+        duration_ms: { type: integer, minimum: 0, description: Audio only. }
+        width: { type: integer, minimum: 0 }
+        height: { type: integer, minimum: 0 }
+        page_count: { type: integer, minimum: 0, description: PDF only. }
+        download_url:
+          type: string
+          format: uri
+          description: Present when `ready`; valid until `download_expires_at`.
+        download_expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    MediaUpload:
+      type: object
+      additionalProperties: false
+      required: [media, upload]
+      properties:
+        media: { $ref: '#/components/schemas/Media' }
+        upload: { $ref: '#/components/schemas/SignedRequest' }
