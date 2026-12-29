@@ -191,10 +191,17 @@ the secret key and its passphrase in the team's password manager and in one
 offline copy. Losing it makes every off-host copy unreadable.
 
 ```bash
-gpg --quick-gen-key 'Study backups <ops@example.org>' future-default default never
+gpg --quick-gen-key 'Study backups <ops@example.org>' rsa4096 cert never
+gpg --quick-add-key "$(gpg --with-colons -k ops@example.org | awk -F: '/^fpr/ {print $10; exit}')" rsa4096 encr never
 gpg --armor --export ops@example.org > recipient.asc                 # to /etc/study-backup/ on the host
 gpg --armor --export-secret-keys ops@example.org > study-backup-secret.asc   # never to the stack host
 ```
+
+Use RSA, not GnuPG's default cv25519 encryption subkey. `fetch` imports the
+secret key into a fresh keyring, and libgcrypt 1.12.0 (Ubuntu 26.04's
+1.12.0-2ubuntu1.1) randomly refuses imported cv25519 keys with "Bad
+passphrase" ([Launchpad bug 2174038](https://bugs.launchpad.net/bugs/2174038),
+fixed upstream in 1.12.1). CI hit this with the first version of the test.
 
 Encryption hides the data but does not prove who wrote a copy: anyone with
 the public key and write access to the bucket can add one. `fetch` therefore

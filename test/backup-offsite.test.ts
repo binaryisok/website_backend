@@ -135,7 +135,8 @@ test("backup-offsite.sh copies encrypted sets off-host, prunes them and drills a
 		rmSync(keys, { recursive: true, force: true });
 	});
 
-	// An OpenPGP key pair with a passphrase. Only the public half is given to `run`.
+	// An OpenPGP key pair with a passphrase. Only the public half is given to `run`. RSA, because
+	// libgcrypt 1.12.0 randomly refuses imported cv25519 keys (docs/backup-restore.md#encryption-key).
 	const passphrase = randomBytes(12).toString("hex");
 	const gpg = (...args: string[]) =>
 		run("gpg", [
@@ -152,10 +153,15 @@ test("backup-offsite.sh copies encrypted sets off-host, prunes them and drills a
 	await gpg(
 		"--quick-gen-key",
 		"Study backup <backup@example.org>",
-		"future-default",
-		"default",
+		"rsa3072",
+		"cert",
 		"never",
 	);
+	const fpr = /^fpr:+([0-9A-F]{40}):/m.exec(
+		(await gpg("--with-colons", "--list-keys")).stdout,
+	)?.[1];
+	assert.ok(fpr);
+	await gpg("--quick-add-key", fpr, "rsa3072", "encr", "never");
 	const recipient = join(dir, "recipient.asc");
 	const secretKey = join(dir, "secret.asc");
 	writeFileSync(recipient, (await gpg("--armor", "--export")).stdout);
@@ -547,6 +553,10 @@ test("systemd units for the schedule are valid and documented", async (t) => {
 		join(tmp, "study-backup.service"),
 		join(tmp, "study-backup.timer"),
 	]).catch((e) => e);
+	// systemd-analyze also reports problems in the host's own units; only ours count.
+	const ours = `${verify.stdout ?? ""}${verify.stderr ?? ""}`
+		.split("\n")
+		.filter((l) => l.includes("study-backup"));
+	assert.deepEqual(ours, []);
 	assert.equal(verify.code ?? 0, 0, `${verify.stdout}${verify.stderr}`);
-	assert.equal(`${verify.stderr ?? ""}`.trim(), "");
 });
