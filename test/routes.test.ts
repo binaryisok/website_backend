@@ -73,6 +73,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	}
 	const health = await run("get", "/v1/health", 200);
 	await run("get", "/v1/ready", 200);
+	await run("get", "/v1/status", 200);
 	matches("draft#/components/schemas/Health/properties/status", health.status);
 	await run("get", "/v1/tutor", 426);
 	await run("get", "/v1/tutor/ws", 426);

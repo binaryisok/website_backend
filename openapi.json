@@ -6035,6 +6035,112 @@
           }
         }
       }
+    },
+    "/v1/status": {
+      "get": {
+        "operationId": "getStatus",
+        "description": "Public dependency health for status pages. Results are cached for a few seconds. Limited to 30 requests per minute per client; excess requests get 429 with Retry-After.",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "checked_at",
+                    "components"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "degraded",
+                        "down"
+                      ],
+                      "description": "down when the database is unavailable, degraded when a configured optional dependency is down, ok otherwise."
+                    },
+                    "checked_at": {
+                      "format": "date-time",
+                      "description": "When the cached checks ran.",
+                      "type": "string"
+                    },
+                    "components": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "database",
+                        "tutor",
+                        "renderer"
+                      ],
+                      "properties": {
+                        "database": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "down"
+                          ]
+                        },
+                        "tutor": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "down",
+                            "not_configured"
+                          ],
+                          "description": "not_configured when this deployment does not use the dependency."
+                        },
+                        "renderer": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "down",
+                            "not_configured"
+                          ],
+                          "description": "not_configured when this deployment does not use the dependency."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

@@ -12,6 +12,7 @@ import { jobs } from "./jobs.js";
 import { auth } from "./auth.js";
 import { recoveryRoutes } from "./recovery.js";
 import { selfServiceRoutes } from "./self-service.js";
+import { statusRoute, type StatusOptions } from "./status.js";
 import Fastify from "fastify";
 import swagger from "@fastify/swagger";
 import { errors } from "./errors.js";
@@ -26,8 +27,14 @@ declare module "fastify" {
 export function buildApp({
 	pool,
 	secret,
+	pdf,
+	status,
 	...options
-}: Omit<Options, "access"> & { secret: string }) {
+}: Omit<Options, "access"> & {
+	secret: string;
+	pdf?: { url: string };
+	status?: Pick<StatusOptions, "limit" | "cacheMs">;
+}) {
 	const app = Fastify({
 		requestIdHeader: false,
 		genReqId: (req) => requestId(req.headers["x-request-id"]),
@@ -128,6 +135,13 @@ export function buildApp({
 				// Keep database details private.
 			}
 			throw fault(503, "INTERNAL_ERROR", "Database not ready");
+		});
+		statusRoute(api, {
+			pool,
+			migrations: files,
+			llm: options.llm,
+			pdf,
+			...status,
 		});
 	});
 	return app;

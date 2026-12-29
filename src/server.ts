@@ -31,7 +31,7 @@ const notify = notifyService(
 	process.env.NOTIFY_HMAC_SECRET,
 );
 const email = emailConfig();
-const app = buildApp({ pool, secret: JWT_SECRET, llm });
+const app = buildApp({ pool, secret: JWT_SECRET, llm, pdf });
 app.addHook("onResponse", async () => {
 	if (closing) setImmediate(() => app.server.closeIdleConnections());
 });

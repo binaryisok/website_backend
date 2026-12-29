@@ -71,6 +71,9 @@ Authenticate Docker to GHCR with read-only package access. Run
 `study_stack pull && study_stack up -d --wait`. PostgreSQL starts first. The migrate job runs
 under an advisory lock before the API starts. Check `study_stack ps` and
 `curl -fsS http://127.0.0.1:3000/v1/health`. Use `/v1/health` for liveness and `/v1/ready` for database and schema readiness.
+`/v1/status` is the public summary for status pages: closed `ok`/`down`/`not_configured` values for
+the database, tutor and renderer, cached for 5 seconds and limited to 30 requests a minute per client IP.
+Do not use it as a probe.
 Terminate TLS at a local proxy forwarding /v1 and WebSocket upgrades.
 The password budget sees the immediate peer, so a proxy shares its allowance.
 Apply per-client limits there too. Monitor 429s, socket disconnects, oldest
