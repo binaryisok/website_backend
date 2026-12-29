@@ -10,6 +10,7 @@ export const snapshot = T.Object(
 		account: T.Object({
 			id,
 			email: text,
+			email_verified_at: nullableTime,
 			role: text,
 			plan: text,
 			pending_deletion: T.Boolean(),

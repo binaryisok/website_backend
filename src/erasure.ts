@@ -26,6 +26,7 @@ export async function eraseAccount(db: PoolClient, id: string) {
 			"sessions",
 			"analytics_events",
 			"notification_outbox",
+			"email_tokens",
 			"jobs",
 			"tutor_usage",
 			"tutor_turns",

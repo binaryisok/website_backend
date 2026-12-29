@@ -439,10 +439,10 @@ test("admin endpoints check the PostgreSQL role and return accounts, jobs and us
 		(await get(`/v1/admin/usage?account_id=${randomUUID()}`)).statusCode,
 		404,
 	);
-	// Admin reads change nothing.
+	// Admin reads change nothing: only the registration rows remain.
 	const { rows: outbox } = await pool.query(
 		"SELECT count(*)::int AS n FROM notification_outbox WHERE account_id=$1",
 		[admin.id],
 	);
-	assert.deepEqual(outbox, [{ n: 1 }]);
+	assert.deepEqual(outbox, [{ n: 2 }]);
 });

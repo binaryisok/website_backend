@@ -40,6 +40,13 @@ services:
       PDF_AUTH_KEY:
       NOTIFY_URL:
       NOTIFY_HMAC_SECRET:
+      EMAIL_PROVIDER:
+      EMAIL_FROM:
+      EMAIL_LINK_BASE_URL:
+      AWS_REGION:
+      AWS_ACCESS_KEY_ID:
+      AWS_SECRET_ACCESS_KEY:
+      AWS_SESSION_TOKEN:
       ERASURE_PEPPER:
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"

@@ -45,11 +45,15 @@ export async function purgeArtifacts(
  ), expired_notifications AS (
    DELETE FROM notification_outbox WHERE created_at<now()-make_interval(days=>$1)
    RETURNING 'notification' AS kind
+ ), expired_tokens AS (
+   DELETE FROM email_tokens WHERE expires_at<now()
+   RETURNING 'email_token' AS kind
  ), totals AS (
    SELECT kind,count(*) AS removed FROM (
      SELECT kind FROM expired_jobs UNION ALL SELECT kind FROM expired_media
      UNION ALL SELECT kind FROM expired_analytics
      UNION ALL SELECT kind FROM expired_notifications
+     UNION ALL SELECT kind FROM expired_tokens
    ) deleted GROUP BY kind
  )
  INSERT INTO retention_audit(retention_days,counts)

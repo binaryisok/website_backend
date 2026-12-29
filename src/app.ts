@@ -10,6 +10,7 @@ import { passwordBudget } from "./admission.js";
 import { fault } from "./errors.js";
 import { jobs } from "./jobs.js";
 import { auth } from "./auth.js";
+import { recoveryRoutes } from "./recovery.js";
 import Fastify from "fastify";
 import swagger from "@fastify/swagger";
 import { errors } from "./errors.js";
@@ -62,6 +63,7 @@ export function buildApp({
 				"/v1/auth/register",
 				"/v1/account/export",
 				"/v1/account/restore",
+				...recoveryRoutes,
 			].includes(req.routeOptions.url ?? "") &&
 			!allowed(req.ip)
 		)

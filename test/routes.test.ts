@@ -132,6 +132,19 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		(await run("get", "/v1/auth/me", 200, { token })).email,
 		owner.email,
 	);
+	// Email requests answer 202 whatever the account state; bad tokens 400.
+	// test/email.test.ts covers the flows.
+	const unused = randomBytes(32).toString("base64url");
+	for (const email of [peer.email, credentials().email])
+		await run("post", "/v1/auth/password-reset", 202, { body: { email } });
+	await run("post", "/v1/auth/password-reset/confirm", 400, {
+		body: { token: unused, password: randomUUID() },
+	});
+	await run("post", "/v1/auth/email-verification", 401);
+	await run("post", "/v1/auth/email-verification", 202, { token: other });
+	await run("post", "/v1/auth/email-verification/confirm", 400, {
+		body: { token: unused },
+	});
 	for (const [path, body] of Object.entries({
 		"/v1/jobs": { kind: "worksheet", topic: "Optics", question_count: 3 },
 		"/v1/evaluations": { script: randomUUID() },
@@ -295,9 +308,10 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	const audit = await pool.query(
 		"SELECT rows_removed,objects_removed FROM deletion_audit",
 	);
-	// 13 domain rows plus 4 undelivered outbox rows: registered, two deletion
-	// requests and one restore. The purge then queues account.deleted.
-	assert.deepEqual(audit.rows, [{ rows_removed: "17", objects_removed: "0" }]);
+	// 13 domain rows plus 5 undelivered outbox rows: registered, the
+	// verification email, two deletion requests and one restore. The purge
+	// then queues account.deleted.
+	assert.deepEqual(audit.rows, [{ rows_removed: "18", objects_removed: "0" }]);
 	assert.deepEqual(
 		(
 			await pool.query(

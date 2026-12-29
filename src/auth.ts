@@ -1,4 +1,5 @@
 import { accounts } from "./account.js";
+import { recovery } from "./recovery.js";
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { jwtVerify, SignJWT } from "jose";
@@ -204,7 +205,8 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 				`WITH created AS (
  INSERT INTO accounts(email,password_salt,password_hash,age_attested_at,client_surface) VALUES ($1,$2,$3,now(),$4)
  ON CONFLICT(email) DO NOTHING RETURNING id
-) INSERT INTO notification_outbox(event,account_id) SELECT 'account.registered',id FROM created`,
+) INSERT INTO notification_outbox(event,account_id)
+ SELECT event,id FROM created,unnest(ARRAY['account.registered','email.verification']) AS event`,
 				[
 					request.body.email.toLowerCase(),
 					salt,
@@ -244,6 +246,7 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 		return user;
 	}
 	accounts(app, pool, { credentials, limit, checkPassword });
+	recovery(app, pool, { credentials, hash });
 	app.post<{ Body: Credentials }>(
 		"/v1/auth/login",
 		{

@@ -207,6 +207,33 @@ the row stays as a dead letter (`dead_at` set). Without NOTIFY_URL rows
 accumulate undelivered. The account purge removes an account's rows, and
 all rows expire with RETENTION_DAYS.
 
+### Verification and password reset email
+
+Registration also queues an `email.verification` outbox row.
+`POST /v1/auth/password-reset` (`{email}`) queues `email.password_reset`
+and answers 202 `{"accepted":true}` whether or not the address has an
+account. `POST /v1/auth/email-verification` (signed in) queues another
+verification email. Only one email of each kind waits per account, accounts
+pending deletion get none, and requests are limited to 10 a minute per
+address or account plus the per-IP login limit.
+
+Set `EMAIL_PROVIDER=ses`, `EMAIL_FROM`, `EMAIL_LINK_BASE_URL` (https),
+`AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (optionally
+`AWS_SESSION_TOKEN`) to start the mail worker. It leases only the email
+rows of the outbox (the NOTIFY_URL receiver never sees them), rechecks the
+account, creates a single-use token, stores its SHA-256 in `email_tokens`
+and sends a plain-text email through the provider in `src/clients/email.ts`
+(Amazon SES v2 `SendEmail`; any object with `send(message)` can replace it).
+A failure retries with the outbox backoff and revokes the token. Requests
+older than the link lifetime are dropped. Links are
+`<EMAIL_LINK_BASE_URL>/verify-email#token=<token>` (24 hours) and
+`<EMAIL_LINK_BASE_URL>/reset-password#token=<token>` (1 hour). The client
+posts the token to `/v1/auth/email-verification/confirm` or, with the new
+password, to `/v1/auth/password-reset/confirm`. A reset revokes every
+session and also verifies the address. Unknown, used and expired tokens
+return 400. Without EMAIL_PROVIDER the rows wait and expire with
+RETENTION_DAYS. Before launch the sending domain needs SPF, DKIM and DMARC.
+
 ### Recorded tutor turns
 
 Pro accounts can POST JSON to `/v1/tutor/sessions/{session_id}/voice` with

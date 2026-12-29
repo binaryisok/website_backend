@@ -2,8 +2,9 @@ import type { Pool } from "pg";
 import { sign, type Service } from "../clients/services.js";
 import { notificationFailures, notificationsDelivered } from "../metrics.js";
 
-// Keep in step with the CHECK constraint in migrations/012_notifications.sql
-// and the enum in contracts/notifications/event.json.
+// Receiver events. Keep in step with the CHECK constraint in
+// migrations/014_email.sql (which adds the email events of
+// src/workers/mail.ts) and the enum in contracts/notifications/event.json.
 export const notificationEvents = [
 	"account.registered",
 	"account.deletion_requested",
@@ -34,9 +35,9 @@ export function backoff(attempts: number) {
 	return Math.min(2 ** attempts, 3600);
 }
 
-type Row = {
+export type Row = {
 	id: string;
-	event: (typeof notificationEvents)[number];
+	event: string;
 	account_id: string;
 	job_id: string | null;
 	job_kind: string | null;
@@ -44,6 +45,9 @@ type Row = {
 	attempts: number;
 	lease_id: string;
 };
+// "delivered" and the drop reasons delete the row; "failed" retries it.
+export type Outcome =
+	"delivered" | "failed" | "expired" | "suppressed" | "unchanged";
 
 export function payload(row: Row) {
 	return {
@@ -72,40 +76,46 @@ async function post(service: Service, body: string, id: string) {
 	return response.ok;
 }
 
-// Lease one due row, POST it and delete it on 2xx. Any other outcome
-// schedules a retry; the last allowed attempt moves the row to dead letters.
-export async function deliverOne(pool: Pool, service: Service) {
+// Lease one due row whose event is in events and hand it to send. Delivered
+// and dropped rows are deleted; a failure schedules a retry, and the last
+// allowed attempt moves the row to dead letters. Each row is leased by one
+// consumer at a time, so concurrent workers never handle it twice.
+export async function drainOne(
+	pool: Pool,
+	route: string,
+	events: readonly string[],
+	send: (row: Row) => Promise<Outcome>,
+) {
 	const {
 		rows: [row],
 	} = await pool.query<Row>(
 		`WITH candidate AS (
  SELECT id FROM notification_outbox WHERE dead_at IS NULL AND available_at<=clock_timestamp()
+ AND event=ANY($2::text[])
  ORDER BY available_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
 )
 UPDATE notification_outbox o SET lease_id=gen_random_uuid(),attempts=o.attempts+1,
  available_at=clock_timestamp()+make_interval(secs=>$1)
 FROM candidate WHERE o.id=candidate.id
 RETURNING o.id,o.event,o.account_id,o.job_id,o.job_kind,o.created_at,o.attempts,o.lease_id`,
-		[leaseSeconds],
+		[leaseSeconds, events],
 	);
 	if (!row) return false;
 	const start = performance.now();
 	let status: string;
-	let delivered = false;
+	let outcome: Outcome = "failed";
 	try {
-		delivered = await post(service, JSON.stringify(payload(row)), row.id);
+		outcome = await send(row);
 	} catch {
-		/* Never log receiver diagnostics. */
+		/* Never log receiver or provider diagnostics. */
 	}
-	if (delivered) {
+	if (outcome !== "failed") {
 		const removed = await pool.query(
 			"DELETE FROM notification_outbox WHERE id=$1 AND lease_id=$2",
 			[row.id, row.lease_id],
 		);
-		notificationsDelivered.inc();
-		status = removed.rowCount ? "delivered" : "lease_lost";
+		status = removed.rowCount ? outcome : "lease_lost";
 	} else {
-		notificationFailures.inc();
 		const dead = row.attempts >= maxAttempts;
 		const updated = await pool.query(
 			`UPDATE notification_outbox SET lease_id=NULL,
@@ -120,7 +130,7 @@ RETURNING o.id,o.event,o.account_id,o.job_id,o.job_kind,o.created_at,o.attempts,
 		JSON.stringify({
 			request_id: row.id,
 			account_id: row.account_id,
-			route: "notify",
+			route,
 			status,
 			duration_ms: performance.now() - start,
 		}),
@@ -128,15 +138,28 @@ RETURNING o.id,o.event,o.account_id,o.job_id,o.job_kind,o.created_at,o.attempts,
 	return true;
 }
 
-export function notifier(pool: Pool, service: Service) {
+// POSTs one receiver event. Email events are never sent to the receiver.
+export function deliverOne(pool: Pool, service: Service) {
+	return drainOne(pool, "notify", notificationEvents, async (row) => {
+		const delivered = await post(
+			service,
+			JSON.stringify(payload(row)),
+			row.id,
+		).catch(() => false);
+		(delivered ? notificationsDelivered : notificationFailures).inc();
+		return delivered ? "delivered" : "failed";
+	});
+}
+
+// Runs step until stopped, immediately again while it finds work.
+export function poll(step: () => Promise<boolean>, errorEvent: string) {
 	let stopped = false;
 	let timer: NodeJS.Timeout;
 	let running: Promise<void>;
 	function run() {
-		running = deliverOne(pool, service)
+		running = step()
 			.catch(() => {
-				if (!stopped)
-					console.error(JSON.stringify({ event: "notify.poll_error" }));
+				if (!stopped) console.error(JSON.stringify({ event: errorEvent }));
 				return false;
 			})
 			.then((busy) => {
@@ -149,4 +172,8 @@ export function notifier(pool: Pool, service: Service) {
 		clearTimeout(timer);
 		await running;
 	};
+}
+
+export function notifier(pool: Pool, service: Service) {
+	return poll(() => deliverOne(pool, service), "notify.poll_error");
 }

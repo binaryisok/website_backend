@@ -30,7 +30,7 @@ async function* exportData(pool: Pool, id: string) {
 		const {
 			rows: [account],
 		} = await db.query(
-			"SELECT id,email,role,plan,age_attested_at,client_surface,pending_deletion,deletion_requested_at FROM accounts WHERE id=$1",
+			"SELECT id,email,email_verified_at,role,plan,age_attested_at,client_surface,pending_deletion,deletion_requested_at FROM accounts WHERE id=$1",
 			[id],
 		);
 		if (!account) throw Error("Account unavailable");

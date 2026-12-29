@@ -2,6 +2,8 @@ import { startPurge } from "./workers/purge.js";
 
 import { worker } from "./workers/jobs.js";
 import { notifier, notifyService } from "./workers/notify.js";
+import { mailer } from "./workers/mail.js";
+import { emailConfig } from "./clients/email.js";
 import { buildApp } from "./app.js";
 import { Pool } from "pg";
 import { erasurePepper } from "./erasure.js";
@@ -28,6 +30,7 @@ const notify = notifyService(
 	process.env.NOTIFY_URL,
 	process.env.NOTIFY_HMAC_SECRET,
 );
+const email = emailConfig();
 const app = buildApp({ pool, secret: JWT_SECRET, llm });
 app.addHook("onResponse", async () => {
 	if (closing) setImmediate(() => app.server.closeIdleConnections());
@@ -35,6 +38,7 @@ app.addHook("onResponse", async () => {
 const stopPurge = startPurge(pool);
 const stopWorker = worker(pool, { llm, pdf });
 const stopNotifier = notify ? notifier(pool, notify) : async () => {};
+const stopMailer = email ? mailer(pool, email) : async () => {};
 let closing = false;
 async function shutdown() {
 	if (closing) return;
@@ -50,6 +54,7 @@ async function shutdown() {
 	await Promise.allSettled([
 		stopWorker(),
 		stopNotifier(),
+		stopMailer(),
 		stopPurge(),
 		app.close(),
 	]).then((results) => {

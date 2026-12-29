@@ -132,8 +132,9 @@ test("account and job changes write outbox rows that a signed worker delivers on
 	async function outbox(account?: string) {
 		const { rows } = await pool.query(
 			`SELECT event,account_id,job_id,job_kind FROM notification_outbox
- WHERE $1::uuid IS NULL OR account_id=$1 ORDER BY created_at,id`,
-			[account],
+ WHERE ($1::uuid IS NULL OR account_id=$1) AND event=ANY($2::text[])
+ ORDER BY created_at,id`,
+			[account, notificationEvents],
 		);
 		return rows;
 	}
@@ -257,6 +258,15 @@ test("account and job changes write outbox rows that a signed worker delivers on
 	assert.equal(runs.filter(Boolean).length, pending);
 	assert.equal(received.length, pending);
 	assert.deepEqual(await outbox(), []);
+	// Verification emails belong to the mail worker (test/email.test.ts); the
+	// receiver never leases them.
+	const { rows: email } = await pool.query(
+		"DELETE FROM notification_outbox WHERE event LIKE 'email.%' RETURNING event,attempts",
+	);
+	assert.deepEqual(email, [
+		{ event: "email.verification", attempts: 0 },
+		{ event: "email.verification", attempts: 0 },
+	]);
 	const bodies = received.map(({ body, headers }) => {
 		assert.ok(valid(JSON.parse(body)), ajv.errorsText(valid.errors));
 		const event: Delivered = JSON.parse(body);
