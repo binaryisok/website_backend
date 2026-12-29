@@ -4682,7 +4682,9 @@
                           "status",
                           "created_at",
                           "available_at",
-                          "leased"
+                          "leased",
+                          "failures",
+                          "failure_reason"
                         ],
                         "properties": {
                           "id": {
@@ -4729,6 +4731,29 @@
                           "leased": {
                             "description": "A worker has claimed the job at least once.",
                             "type": "boolean"
+                          },
+                          "failures": {
+                            "minimum": 0,
+                            "description": "Failed attempts: retryable worker failures plus expired leases.",
+                            "type": "integer"
+                          },
+                          "failure_reason": {
+                            "description": "Why the worker gave up on a failed job, or null otherwise.",
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "upstream_unavailable",
+                                  "upstream_failed",
+                                  "invalid_output",
+                                  "internal_error",
+                                  "lease_expired"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         }
                       }

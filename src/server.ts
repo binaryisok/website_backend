@@ -1,6 +1,7 @@
 import { startPurge } from "./workers/purge.js";
 
 import { worker } from "./workers/jobs.js";
+import { jobMaxAttempts } from "./queue.js";
 import { notifier, notifyService } from "./workers/notify.js";
 import { mailer } from "./workers/mail.js";
 import { emailConfig } from "./clients/email.js";
@@ -12,6 +13,7 @@ const { DATABASE_URL, JWT_SECRET } = process.env;
 if (!DATABASE_URL || !JWT_SECRET)
 	throw new Error("DATABASE_URL and JWT_SECRET required");
 erasurePepper(); // fail fast on a malformed ERASURE_PEPPER before purging
+const maxAttempts = jobMaxAttempts(process.env.JOB_MAX_ATTEMPTS);
 const pool = new Pool({
 	connectionString: DATABASE_URL,
 	connectionTimeoutMillis: 2000,
@@ -44,7 +46,7 @@ app.addHook("onResponse", async () => {
 	if (closing) setImmediate(() => app.server.closeIdleConnections());
 });
 const stopPurge = startPurge(pool);
-const stopWorker = worker(pool, { llm, pdf });
+const stopWorker = worker(pool, { llm, pdf }, maxAttempts);
 const stopNotifier = notify ? notifier(pool, notify) : async () => {};
 const stopMailer = email ? mailer(pool, email) : async () => {};
 let closing = false;

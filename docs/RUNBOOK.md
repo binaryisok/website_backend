@@ -245,7 +245,10 @@ time. It claims `worksheet` jobs always, `evaluation` jobs only when
 LLM_URL is set and `pdf` jobs only when PDF_URL is set. A grading call can
 take up to 180 seconds and a render up to 30, so a slow upstream backs up
 every kind behind it. A lease lasts 210 seconds; a crashed attempt becomes
-claimable again when it expires.
+claimable again when it expires. An unreachable upstream, a worksheet error
+and an expired lease are retried after 15, then 60 seconds; after
+`JOB_MAX_ATTEMPTS` failed attempts (default 3) the job is `failed` with a
+`failure_reason` (README, "Job retries and dead letters").
 
 Read the queue by kind and lease state:
 
@@ -266,21 +269,23 @@ An empty result (`(0 rows)`) means nothing is waiting. Then read recent
 outcomes, from the database and from the worker log lines:
 
 ```sh
-study_stack exec -T db psql -U postgres -c "SELECT request->>'kind' AS kind, status, count(*) FROM jobs WHERE created_at > now() - interval '1 hour' GROUP BY 1, 2 ORDER BY 1, 2"
+study_stack exec -T db psql -U postgres -c "SELECT request->>'kind' AS kind, status, failure_reason, count(*) FROM jobs WHERE created_at > now() - interval '1 hour' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"
 study_stack logs --no-log-prefix --since 1h api \
   | jq -Rrc 'fromjson? | select(.job_id) | [.route, .status] | @tsv' | sort | uniq -c
 ```
 
-Expected output while the grading service is unreachable:
+Expected output once an evaluation job has failed three attempts while the
+grading service is unreachable:
 
 ```text
-    kind    |  status   | count
-------------+-----------+-------
- evaluation | failed    |     1
- worksheet  | succeeded |     1
+    kind    |  status   |    failure_reason    | count
+------------+-----------+----------------------+-------
+ evaluation | failed    | upstream_unavailable |     1
+ worksheet  | succeeded |                      |     1
 (2 rows)
 
       1 evaluation	failed
+      2 evaluation	retried
 ```
 
 | Finding | Cause and fix |
@@ -288,7 +293,8 @@ Expected output while the grading service is unreachable:
 | One kind only `waiting`, nothing ever `leased`, no log lines for that kind | Its service is not configured: `study_stack exec -T api printenv LLM_URL PDF_URL` prints nothing for it. Set the URL and its secrets and run `study_stack up -d --wait api`. Queued jobs are then processed in order. |
 | `leased` stays at 1 and `waiting` grows | The worker is busy with a slow upstream call. Check the upstream as in incident 5 (`renderer` or `tutor` in `/v1/status`). |
 | `lease_expired` above 0 for minutes | The worker loop stopped polling or the API restarted repeatedly. Look for `{"event":"worker.poll_error"}` (database errors, incident 1) or restarts in `study_stack ps`. |
-| Log status `failed` rising, JobFailuresIncreasing | The upstream refused or failed the call. Failing fast is expected while it is down. |
+| Log status `retried` | The attempt failed for a retryable reason and the job is `queued` again with a backoff. Expected while an upstream is briefly down. |
+| Log status `failed` rising, JobFailuresIncreasing | The worker gave up on the job; `failure_reason` says why. `upstream_unavailable` means the upstream stayed down for every attempt; `upstream_failed` and `invalid_output` fail on the first attempt and point at the upstream service itself. `GET /v1/admin/jobs?status=failed` lists `failures` and `failure_reason` per job. |
 | Log status `lease_lost` | The attempt outlived its lease and another attempt owns the job. Occasional lines are harmless. |
 | Log status `checkpointed` | A grading job saved its remote ID and will be polled again. Normal. |
 

@@ -1,6 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { sign, read, type Service } from "./services.js";
 export type Authenticated = Service & { bearer: string };
+// A failure that a retry with the same idempotency key cannot fix.
+export class JobFailure extends Error {
+	constructor(readonly reason: "upstream_failed" | "invalid_output") {
+		super(reason);
+	}
+}
 export async function runJob(
 	service: Authenticated | (Service & { owner: string }),
 	id: string,
@@ -58,7 +64,7 @@ export async function runJob(
 		typeof jobId !== "string" ||
 		!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(jobId)
 	)
-		throw Error("Invalid job ID");
+		throw new JobFailure("invalid_output");
 	const path = `${route}/${jobId}`;
 	let polls = 0;
 	while (job.kind === (pdf ? "render" : "grading") && job.id === jobId) {
@@ -80,5 +86,8 @@ export async function runJob(
 		await delay(pdf ? 250 : 1000, undefined, { signal });
 		job = JSON.parse((await request(path)).toString());
 	}
-	throw Error("Job failed");
+	// The service ended the job without success; it replays this answer.
+	if (job.kind === (pdf ? "render" : "grading") && job.id === jobId)
+		throw new JobFailure("upstream_failed");
+	throw new JobFailure("invalid_output");
 }

@@ -167,6 +167,34 @@ Use HTTPS origins in deployment and separate
 random service keys. The worker claims only configured kinds. Unconfigured
 jobs remain queued, and tutor turns require the LLM service.
 
+### Job retries and dead letters
+
+The worker retries a job that fails for a reason a retry can fix, and gives
+up after `JOB_MAX_ATTEMPTS` failed attempts (default 3, from 1 to 20). An
+expired lease, where the worker stopped before it finished, also counts as a
+failed attempt. Between attempts the job is `queued` again with a backoff of
+15 seconds, then 60, then 240, capped at 300. Grading checkpoints that
+release the lease to keep polling are not failures.
+
+A job the worker gives up on leaves the queue as `failed` with a
+`failure_reason`. GET /v1/admin/jobs lists `failures` (live while the job is
+queued, final once it has left the queue) and `failure_reason` (null unless
+the job was dead-lettered) for every job. The owner's GET /v1/jobs/{id},
+/v1/evaluations/{id} and /v1/pdfs/{id} keep the released v1 shape and report
+only `status: failed`, because those response objects do not allow new
+properties. The reasons are a closed list:
+
+| Reason | Meaning | Retried |
+| --- | --- | --- |
+| `upstream_unavailable` | The grader or renderer could not be reached, timed out or returned an error status. | Yes |
+| `internal_error` | The built-in worksheet worker threw. | Yes |
+| `lease_expired` | The worker stopped holding the lease before it finished. | Yes |
+| `upstream_failed` | The grader or renderer reported the job as failed. It replays that answer for the same Idempotency-Key. | No |
+| `invalid_output` | The result failed validation, for example empty feedback or bytes that are not a PDF. | No |
+
+The `job.failed` notification and the analytics `finished` event are written
+once, when the job is dead-lettered. Retries write neither.
+
 ### Downstream contract expected by this backend
 
 See [internal authentication](docs/internal-auth.md) for the signed wire format.

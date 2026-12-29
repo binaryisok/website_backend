@@ -1,22 +1,35 @@
 import { worksheet } from "./worksheet.js";
-import { runJob, type Authenticated } from "../clients/jobs.js";
+import { JobFailure, runJob, type Authenticated } from "../clients/jobs.js";
 import type { Pool } from "pg";
 import type { Service } from "../clients/services.js";
-import { checkpointGrading, claim, finish } from "../queue.js";
+import {
+	checkpointGrading,
+	claim,
+	defaultMaxAttempts,
+	fail,
+	type FailureReason,
+	finish,
+} from "../queue.js";
 export type Services = {
 	llm?: Service;
 	pdf?: Authenticated;
 };
-export async function processOne(pool: Pool, { llm, pdf }: Services) {
-	const lease = await claim(pool, 210, [
-		"worksheet",
-		...(llm ? ["evaluation"] : []),
-		...(pdf ? ["pdf"] : []),
-	]);
+export async function processOne(
+	pool: Pool,
+	{ llm, pdf }: Services,
+	maxAttempts = defaultMaxAttempts,
+) {
+	const lease = await claim(
+		pool,
+		210,
+		["worksheet", ...(llm ? ["evaluation"] : []), ...(pdf ? ["pdf"] : [])],
+		maxAttempts,
+	);
 	if (!lease) return false;
 	const { request, id } = lease;
 	const start = performance.now();
 	let status = "error";
+	let reason: FailureReason | undefined;
 	try {
 		let output: object;
 		try {
@@ -44,7 +57,7 @@ export async function processOne(pool: Pool, { llm, pdf }: Services) {
 					/[\uD800-\uDFFF]/u.test(feedback) ||
 					feedback.includes("\0")
 				)
-					throw Error();
+					throw new JobFailure("invalid_output");
 				output = { feedback };
 			} else if (request.kind === "pdf" && pdf) {
 				const { bytes } = await runJob(
@@ -53,11 +66,18 @@ export async function processOne(pool: Pool, { llm, pdf }: Services) {
 					{ html: request.html },
 					lease.request_id ?? id,
 				);
-				if (!bytes?.subarray(0, 5).equals(Buffer.from("%PDF-"))) throw Error();
+				if (!bytes?.subarray(0, 5).equals(Buffer.from("%PDF-")))
+					throw new JobFailure("invalid_output");
 				output = { pdf_base64: bytes.toString("base64") };
 			} else throw Error();
-		} catch {
-			status = (await finish(pool, lease, "failed")) ? "failed" : "lease_lost";
+		} catch (error) {
+			reason =
+				error instanceof JobFailure
+					? error.reason
+					: request.kind === "worksheet"
+						? "internal_error"
+						: "upstream_unavailable";
+			status = (await fail(pool, lease, reason, maxAttempts)) || "lease_lost";
 			return true;
 		}
 		status = (await finish(pool, lease, "succeeded", output))
@@ -72,17 +92,22 @@ export async function processOne(pool: Pool, { llm, pdf }: Services) {
 				job_id: id,
 				route: request.kind,
 				status,
+				...(reason ? { failure_reason: reason } : {}),
 				duration_ms: performance.now() - start,
 			}),
 		);
 	}
 }
-export function worker(pool: Pool, services: Services) {
+export function worker(
+	pool: Pool,
+	services: Services,
+	maxAttempts = defaultMaxAttempts,
+) {
 	let stopped = false;
 	let timer: NodeJS.Timeout;
 	let running: Promise<void>;
 	function run() {
-		running = processOne(pool, services)
+		running = processOne(pool, services, maxAttempts)
 			.catch(() => {
 				if (!stopped)
 					console.error(JSON.stringify({ event: "worker.poll_error" }));

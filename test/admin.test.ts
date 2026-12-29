@@ -285,6 +285,8 @@ test("admin endpoints check the PostgreSQL role and return accounts, jobs and us
 		"account_id",
 		"available_at",
 		"created_at",
+		"failure_reason",
+		"failures",
 		"id",
 		"kind",
 		"leased",
@@ -300,6 +302,8 @@ test("admin endpoints check the PostgreSQL role and return accounts, jobs and us
 			created_at: null,
 			available_at: "string",
 			leased: false,
+			failures: 0,
+			failure_reason: null,
 		},
 	);
 	assert.equal(done.available_at, null);

@@ -502,6 +502,15 @@ test("M3 gateway and jobs with signed fake services", {
 				await matrix();
 				assert(await processOne(pool, { llm, pdf }));
 				await matrix();
+				const failing = "script" in payload && payload.script === "fail";
+				// An unavailable grader is retried until the default three attempts fail.
+				for (let attempt = 2; failing && attempt <= 3; attempt++) {
+					await pool.query(
+						"UPDATE job_queue SET available_at=now() WHERE job_id=$1",
+						[a.json().id],
+					);
+					assert(await processOne(pool, { llm, pdf }));
+				}
 				assert.equal(await processOne(pool, { llm, pdf }), false);
 				const read = (access: string) =>
 					app.inject({
@@ -510,9 +519,16 @@ test("M3 gateway and jobs with signed fake services", {
 					});
 				assert.equal((await read(other)).statusCode, 404);
 				const row = (await read(token)).json();
-				if ("script" in payload && payload.script === "fail")
+				if (failing) {
 					assert.equal(row.status, "failed");
-				else
+					const { rows } = await pool.query(
+						"SELECT failures,failure_reason FROM jobs WHERE id=$1",
+						[a.json().id],
+					);
+					assert.deepEqual(rows, [
+						{ failures: 3, failure_reason: "upstream_unavailable" },
+					]);
+				} else
 					assert.deepEqual(
 						row.result,
 						"html" in payload
