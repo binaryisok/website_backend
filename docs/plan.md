@@ -86,6 +86,6 @@ on representative papers before launch. Keep modules below about 600 lines.
 1. Verified empty PostgreSQL template0 migration, attested registration (201),
    login (200) and authenticated profile lookup in test/fresh.test.ts.
 2. Added identical 401 UNAUTHORIZED checks and sanitized request ID logs for invalid credentials.
-3. Extend the existing /v1/tutor gateway with frontend session and voice support.
+3. Implemented jee-tutor.v2 discovery, session history, text, PCM voice and replay alongside the original gateway. Signed orchestration handles STT and TTS. The PDF contract only defines rendering.
 4. Implement missing daily artifact retention and exercise account grace and purge.
 5. Check published OpenAPI and document deployed behavior.

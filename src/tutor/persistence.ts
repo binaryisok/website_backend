@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { Turn, Answer } from "./protocol.js";
 import { transaction, capacity } from "../admission.js";
-async function lock(db: PoolClient, id: string, account: string) {
+async function lock(db: PoolClient, id: string, account: string, protocol = 1) {
 	const {
 		rows: [owner],
 	} = await db.query(
-		"SELECT last_event_id FROM tutor_conversations WHERE id=$1 AND account_id=$2 FOR UPDATE",
-		[id, account],
+		"SELECT last_event_id FROM tutor_conversations WHERE id=$1 AND account_id=$2 AND protocol=$3 FOR UPDATE",
+		[id, account, protocol],
 	);
 	if (!owner) return;
 	const stale = await db.query(
@@ -56,6 +56,7 @@ export function reserve(
 	account: string,
 	turn: Turn,
 	limit: number,
+	v2?: { utterance?: string; userMessage?: object },
 ) {
 	const key = turn.client_message_id;
 	const fingerprint = createHash("sha256")
@@ -63,11 +64,13 @@ export function reserve(
 			JSON.stringify([
 				turn.type,
 				turn.type === "text" ? turn.text : turn.audio,
+				...(v2?.utterance ? [v2.utterance] : []),
 			]),
 		)
 		.digest("hex");
 	return transaction(pool, async (db) => {
-		if ((await lock(db, id, account)) === undefined) throw Error();
+		const last = await lock(db, id, account, v2 ? 2 : 1);
+		if (last === undefined) throw Error();
 		const {
 			rows: [prior],
 		} = await db.query(
@@ -76,6 +79,7 @@ export function reserve(
 		);
 		if (prior) {
 			if (prior.fingerprint !== fingerprint) return "CONFLICT";
+			if (v2) return { event: prior.response };
 			return prior.response ? { event: prior.response } : "BUSY";
 		}
 		const max = await capacity(db, account);
@@ -101,6 +105,16 @@ ON CONFLICT(account_id,day) DO UPDATE SET turns=tutor_usage.turns+1 WHERE tutor_
 			);
 			return "QUOTA";
 		}
+		if (v2?.userMessage) {
+			await db.query(
+				"UPDATE tutor_conversations SET last_event_id=last_event_id+1,updated_at=now() WHERE id=$1",
+				[id],
+			);
+			await db.query(
+				"UPDATE tutor_turns SET user_message=$3 WHERE conversation_id=$1 AND client_message_id=$2",
+				[id, key, { ...v2.userMessage, event_id: last + 1 }],
+			);
+		}
 		return "OK";
 	});
 }
@@ -121,11 +135,10 @@ async function complete(
 		event_id: row.last_event_id,
 		client_message_id: key,
 	};
-	await db.query("INSERT INTO tutor_events VALUES($1,$2,$3)", [
-		id,
-		event.event_id,
-		event,
-	]);
+	await db.query(
+		"INSERT INTO tutor_events(conversation_id,event_id,response) VALUES($1,$2,$3)",
+		[id, event.event_id, event],
+	);
 	if (value.type !== "done" && value.type !== "failed") {
 		const active = await db.query(
 			"UPDATE tutor_turns SET started_at=clock_timestamp() WHERE conversation_id=$1 AND client_message_id=$2 AND event_id IS NULL",

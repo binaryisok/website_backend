@@ -40,7 +40,11 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		status: number,
 		options: { token?: string; body?: object; key?: string; id?: string } = {},
 	) {
-		const call = http[method](path.replace("{id}", options.id ?? ""));
+		const call = http[method](
+			path
+				.replace("{session_id}", options.id ?? "")
+				.replace("{id}", options.id ?? ""),
+		);
 		if (options.token) call.set("Authorization", `Bearer ${options.token}`);
 		if (options.key) call.set("Idempotency-Key", options.key);
 		if (options.body) call.send(options.body);
@@ -62,6 +66,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	await run("get", "/v1/ready", 200);
 	matches("draft#/components/schemas/Health/properties/status", health.status);
 	await run("get", "/v1/tutor", 426);
+	await run("get", "/v1/tutor/ws", 426);
 	const credentials = () => ({
 		email: `${randomUUID()}@example.org`,
 		password: randomUUID(),
@@ -77,6 +82,33 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	const other = (await run("post", "/v1/auth/login", 200, { body: peer }))
 		.access_token;
 	const login = await run("post", "/v1/auth/login", 200, { body: owner });
+	const bearer = login.access_token;
+	const base = "/v1/tutor/sessions";
+	const sessionPath = base + "/{session_id}";
+	matches(
+		"draft#/components/schemas/TutorConnection",
+		await run("get", "/v1/tutor/connection", 200, { token: bearer }),
+	);
+	const created = await run("post", base, 201, {
+		token: bearer,
+		body: { title: "Mechanics" },
+	});
+	matches(
+		"draft#/components/schemas/TutorSessionPage",
+		await run("get", base, 200, { token: bearer }),
+	);
+	const own = { id: created.id, token: bearer };
+	matches(
+		"draft#/components/schemas/TutorSession",
+		await run("get", sessionPath, 200, own),
+	);
+	await run("get", sessionPath + "/messages", 200, own);
+	await run("get", sessionPath + "/messages", 404, {
+		id: created.id,
+		token: other,
+	});
+	await run("delete", sessionPath, 404, { id: created.id, token: other });
+	await run("delete", sessionPath, 204, own);
 	const { access_token: token } = await run("post", "/v1/auth/refresh", 200, {
 		body: { refresh_token: login.refresh_token },
 	});

@@ -1,3 +1,4 @@
+import { tutorRoutes } from "./tutor/routes.js";
 import { migrationFiles } from "./db.js";
 import { requestId } from "./request-id.js";
 import { passwordBudget } from "./admission.js";
@@ -65,6 +66,7 @@ export function buildApp({
 	app.register(async (api) => {
 		const access = await auth(api, pool, secret);
 
+		tutorRoutes(api, pool);
 		gateway(api, { pool, access, ...options });
 		await jobs(api, pool);
 		const files = await migrationFiles();

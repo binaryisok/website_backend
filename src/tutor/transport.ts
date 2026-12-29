@@ -1,15 +1,17 @@
+import { frontend, path } from "./v2.js";
 import { requestId } from "../request-id.js";
 import type { FastifyInstance } from "fastify";
 import { WebSocketServer, WebSocket } from "ws";
 import { session, type Options } from "./session.js";
 export function gateway(app: FastifyInstance, options: Options) {
+	frontend(app, options);
 	const sockets = new WebSocketServer({ noServer: true, maxPayload: 2600000 });
 	sockets.on("headers", (headers, req) => {
 		const id = requestId(req.headers["x-request-id"]);
 		req.headers["x-request-id"] = id;
 		headers.push(`x-request-id: ${id}`);
 		console.info(
-			JSON.stringify({ request_id: id, route: "/v1/tutor", status: 101 }),
+			JSON.stringify({ request_id: id, route: req.url, status: 101 }),
 		);
 	});
 	const pending = new Set<Promise<void>>();
@@ -35,6 +37,7 @@ export function gateway(app: FastifyInstance, options: Options) {
 			}),
 	);
 	app.server.on("upgrade", (req, socket, head) => {
+		if (req.url === path) return;
 		if (draining || req.url !== "/v1/tutor") return socket.destroy();
 		sockets.handleUpgrade(req, socket, head, (ws) => {
 			const controller = new AbortController();

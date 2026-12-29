@@ -57,7 +57,7 @@ export function session(
 			await send({ type: "ready", conversation_id: id });
 			while (cursor < last) {
 				const rows = await history(pool, id, cursor, last);
-				if (!rows.length) throw Error();
+				if (!rows.length) break;
 				for (const { response } of rows) {
 					await send(response);
 					cursor = response.event_id;

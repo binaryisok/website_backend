@@ -11,7 +11,7 @@ const collections = {
 	conversations:
 		"SELECT id,last_event_id FROM tutor_conversations WHERE account_id=$1",
 	turns:
-		"SELECT conversation_id,client_message_id,started_at,event_id,response FROM tutor_turns WHERE account_id=$1",
+		"SELECT conversation_id,client_message_id,started_at,event_id,response,user_message FROM tutor_turns WHERE account_id=$1",
 	events:
 		"SELECT conversation_id,event_id,response FROM tutor_events JOIN tutor_conversations ON conversation_id=id WHERE account_id=$1",
 	usage: "SELECT day,turns FROM tutor_usage WHERE account_id=$1",
