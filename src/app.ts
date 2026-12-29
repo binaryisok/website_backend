@@ -1,7 +1,9 @@
+import type { Pool } from "pg";
+import { auth } from "./auth.js";
 import Fastify from "fastify";
 import swagger from "@fastify/swagger";
 import { errors } from "./errors.js";
-export function buildApp() {
+export function buildApp({ pool, secret }: { pool: Pool; secret: string }) {
 	const app = Fastify({
 		requestIdHeader: false,
 		ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
@@ -10,6 +12,11 @@ export function buildApp() {
 	app.register(swagger, {
 		openapi: {
 			openapi: "3.1.0",
+			components: {
+				securitySchemes: {
+					bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
+				},
+			},
 			info: { title: "Study API", version: "1.0.0" },
 		},
 		refResolver: {
@@ -19,6 +26,7 @@ export function buildApp() {
 		},
 	});
 	app.register(async (api) => {
+		await auth(api, pool, secret);
 		api.get(
 			"/v1/health",
 			{

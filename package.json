@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Only public surface: /v1 REST + tutor WebSocket, auth, domain data, jobs. Owns Postgres migrations, the OpenAPI contract and deploy/. Source: TotalEducationn/website_backend (read-only).",
   "scripts": {
-    "test": "tsx --test --test-concurrency=1 test/*.test.ts",
+    "test": "bash test/run.sh",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint src test",
@@ -23,11 +23,14 @@
   "type": "module",
   "dependencies": {
     "@fastify/swagger": "^9.10.0",
-    "fastify": "^5.12.10"
+    "fastify": "^5.12.10",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
     "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
     "ajv": "^8.21.0",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3"

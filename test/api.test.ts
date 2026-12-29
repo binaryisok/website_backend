@@ -1,3 +1,5 @@
+import { Pool } from "pg";
+import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -5,7 +7,10 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { buildApp } from "../src/app.js";
 const spec = JSON.parse(readFileSync("openapi.json", "utf8"));
 test("health matches committed contract and generated API is current", async (t) => {
-	const app = buildApp();
+	const app = buildApp({
+		pool: new Pool(),
+		secret: randomBytes(32).toString("hex"),
+	});
 	t.after(() => app.close());
 	const res = await app.inject("/v1/health");
 	assert.equal(res.statusCode, 200);
@@ -20,7 +25,10 @@ test("health matches committed contract and generated API is current", async (t)
 	);
 });
 test("errors match contract without exposing exceptions", async (t) => {
-	const app = buildApp();
+	const app = buildApp({
+		pool: new Pool(),
+		secret: randomBytes(32).toString("hex"),
+	});
 	t.after(() => app.close());
 	app.get("/failure", () => {
 		throw new Error("private");
