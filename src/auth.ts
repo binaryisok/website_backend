@@ -221,7 +221,11 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 			request.body.password,
 			user?.password_salt ?? randomBytes(16),
 		);
-		if (!user || !timingSafeEqual(digest, user.password_hash))
+		if (
+			!user ||
+			digest.length !== user.password_hash.length ||
+			!timingSafeEqual(digest, user.password_hash)
+		)
 			throw unauthorized();
 		return user;
 	}
@@ -230,7 +234,10 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 		"/v1/auth/login",
 		{
 			preHandler: limit,
-			schema: { body: credentials, response: { 200: tokens } },
+			schema: {
+				body: credentials,
+				response: { 200: tokens, 401: { $ref: "ApiError#" } },
+			},
 		},
 		async (request) => {
 			const user = await checkPassword(request);

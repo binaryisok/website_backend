@@ -85,7 +85,7 @@ on representative papers before launch. Keep modules below about 600 lines.
 
 1. Verified empty PostgreSQL template0 migration, attested registration (201),
    login (200) and authenticated profile lookup in test/fresh.test.ts.
-2. Next, verify uniform sign-in failures and request correlation.
+2. Added identical 401 UNAUTHORIZED checks and sanitized request ID logs for invalid credentials.
 3. Extend the existing /v1/tutor gateway with frontend session and voice support.
 4. Implement missing daily artifact retention and exercise account grace and purge.
 5. Check published OpenAPI and document deployed behavior.

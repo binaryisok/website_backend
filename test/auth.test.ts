@@ -71,6 +71,38 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 	}>();
 
 	await t.test(
+		"unknown email and wrong password have identical correlated 401s",
+		async (t) => {
+			const log = t.mock.method(console, "warn", () => {});
+			for (const payload of [
+				{ ...account, email: randomUUID() + "@example.org" },
+				{ ...account, password: randomValue() },
+			]) {
+				const id = randomUUID();
+				const response = await app.inject({
+					method: "POST",
+					url: "/v1/auth/login",
+					payload,
+					headers: { "x-request-id": id },
+				});
+				assert.equal(response.statusCode, 401);
+				assert.equal(response.headers["x-request-id"], id);
+				assert.deepEqual(response.json(), {
+					code: "UNAUTHORIZED",
+					message: "Invalid credentials or session",
+					details: {},
+					request_id: id,
+				});
+				assert.deepEqual(JSON.parse(log.mock.calls.at(-1)?.arguments[0]), {
+					request_id: id,
+					route: "/v1/auth/login",
+					status: 401,
+					code: "UNAUTHORIZED",
+				});
+			}
+		},
+	);
+	await t.test(
 		"enforce unique normalized emails and verify passwords",
 		async () => {
 			assert.equal(
