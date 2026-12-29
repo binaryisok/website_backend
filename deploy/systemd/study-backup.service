@@ -1,0 +1,26 @@
+# Nightly backup with an encrypted off-host copy (deploy/backup-offsite.sh run).
+# Install: docs/backup-restore.md#schedule. Paths assume the checkout is at /srv/website_backend.
+[Unit]
+Description=Study platform backup with off-host copy
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=study-backup
+Group=study-backup
+SupplementaryGroups=docker
+# Secrets and targets, mode 0600, owned by root: see study-backup.env.example.
+EnvironmentFile=/etc/study-backup/backup.env
+WorkingDirectory=/srv/backups/study
+ExecStart=/srv/website_backend/deploy/backup-offsite.sh run
+TimeoutStartSec=4h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/backups/study -/var/lib/node_exporter/textfile

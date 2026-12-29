@@ -5,7 +5,7 @@
 #   deploy/backup.sh backup                    write a new backup set under BACKUP_DIR
 #   deploy/backup.sh verify  SET               check the set's checksums
 #   deploy/backup.sh restore SET [--db NAME] [--bucket-prefix PREFIX] [--replace]
-#   deploy/backup.sh drill   [--keep]          backup, restore into scratch targets, compare, clean up
+#   deploy/backup.sh drill   [--keep] [--set SET]  backup (or use SET), restore into scratch targets, compare, clean up
 #   deploy/backup.sh ledger  [--db NAME]       print the erasure ledger (BAK-1) for an off-host copy
 #
 # Environment (secrets only through the environment, never as arguments):
@@ -261,7 +261,14 @@ cmd_ledger() {
 cmd_drill() {
   # Globals, because the EXIT trap runs after this function returns.
   keep=0
-  [[ ${1:-} == --keep ]] && keep=1
+  local from=""
+  while (($#)); do
+    case $1 in
+      --keep) keep=1; shift ;;
+      --set) from=${2:?}; shift 2 ;;
+      *) usage ;;
+    esac
+  done
   id=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
   db="drill_$id"
   prefix="drill-$id-"
@@ -274,11 +281,18 @@ cmd_drill() {
     fi
   }
   t0=$(date +%s)
-  sdir=$(cmd_backup)
+  if [[ -n $from ]]; then sdir=$(cd "$from" && pwd); else sdir=$(cmd_backup); fi
   trap drill_cleanup EXIT
   t1=$(date +%s)
   cmd_restore "$sdir" --db "$db" --bucket-prefix "$prefix"
   t2=$(date +%s)
+  # Backup age (RPO at drill time) and how far the live database has moved since the snapshot.
+  local stamp taken delta
+  stamp=$(basename "$sdir")
+  taken=$(date -u -d "${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z" +%s) \
+    || die "set name $stamp is not a UTC stamp"
+  delta=$(LC_ALL=C join -t $'\t' -a1 -a2 -e 0 -o 0,1.2,2.2 <(table_counts "$PG_DB") "$sdir/tables.tsv" |
+    awk -F'\t' '$2 != $3 {n++; d = $2 - $3; if (d > 0) a += d; else r -= d} END {printf "%d tables differ, +%d -%d rows", n, a, r}')
   {
     echo "drill $(date -u +%Y-%m-%dT%H:%M:%SZ) PASS"
     echo "set $sdir"
@@ -286,7 +300,10 @@ cmd_drill() {
     echo "database $PG_DB: $(wc -l < "$sdir/tables.tsv") tables, $(awk -F'\t' '{s+=$2} END {print s+0}' "$sdir/tables.tsv") rows"
     echo "objects: $(wc -l < "$sdir/buckets.txt") buckets, $(wc -l < "$sdir/objects.sha256") objects, $(du -sk "$sdir/objects" | cut -f1) KiB"
     echo "size $(du -sk "$sdir" | cut -f1) KiB"
-    echo "backup_seconds $((t1 - t0))"
+    echo "backup_taken $(date -u -d "@$taken" +%Y-%m-%dT%H:%M:%SZ)"
+    echo "backup_age_seconds $((t2 - taken))"
+    echo "live $PG_DB since backup: $delta"
+    [[ -n $from ]] || echo "backup_seconds $((t1 - t0))"
     echo "restore_and_verify_seconds $((t2 - t1))"
   } | tee "$sdir/drill.txt"
 }

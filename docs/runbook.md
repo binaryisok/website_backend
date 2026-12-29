@@ -89,7 +89,9 @@ with BACKUP set to an absolute protected path outside the checkout. Encrypt and
 retain off-host. Rehearse restore into an empty isolated database with
 `pg_restore -U postgres --exit-on-error -d postgres < "$BACKUP"`.
 `deploy/backup.sh` does the dump, a checked restore and the drill for this
-stack (PostgreSQL only) and for the platform stack with MinIO; see
+stack (PostgreSQL only) and for the platform stack with MinIO. The
+`study-backup.timer` in deploy/systemd runs `deploy/backup-offsite.sh`
+nightly to encrypt each set and copy it off-host; see
 [backup-restore.md](backup-restore.md).
 
 

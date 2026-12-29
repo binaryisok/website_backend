@@ -66,7 +66,8 @@ starting values. Tune them after a week of production traffic.
 
 Not covered yet:
 
-- Backup age. No service emits `backup_last_success_timestamp` yet (BAK-2).
+- Backup age. `deploy/backup-offsite.sh` writes `backup_last_success_timestamp` to a node_exporter textfile
+  (BAK-2), but neither stack runs node_exporter, so nothing scrapes it yet.
 - Queue age. The backend exposes `job_queue_depth`, a count, and not the age of the oldest claimable job.
 - Alertmanager routing. Route `severity="page"` to the on-call channel where the receiver is configured,
   and keep its webhook URL out of the repo.
