@@ -1,0 +1,96 @@
+# OpenTelemetry Collector (contrib distribution, pinned in compose/docker-compose.yml).
+# Services send OTLP here; traces go to OTELCOL_TRACES_ENDPOINT, metrics are exposed for Prometheus
+# on :8889, logs are printed (docker keeps them) until a log backend is chosen.
+# Wiring per language and the metric contract the dashboards rely on: otel/README.md.
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # First in every pipeline: refuse data instead of OOM-ing when a backend stalls.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+
+  # Telemetry from a service that forgot to set it still gets an environment.
+  resource/env:
+    attributes:
+      - key: deployment.environment.name
+        value: ${env:DEPLOY_ENV}
+        action: insert
+
+  # Never store credentials, even if an instrumentation is configured to capture headers.
+  attributes/scrub:
+    actions:
+      - key: http.request.header.authorization
+        action: delete
+      - key: http.request.header.cookie
+        action: delete
+      - key: http.response.header.set-cookie
+        action: delete
+      - key: http.request.header.idempotency-key
+        action: delete
+
+  batch:
+    send_batch_size: 8192
+    timeout: 5s
+
+exporters:
+  otlp/traces:
+    endpoint: ${env:OTELCOL_TRACES_ENDPOINT}
+    tls:
+      # Plaintext inside the compose network only. Point at a TLS endpoint (and drop this) elsewhere.
+      insecure: true
+    sending_queue:
+      enabled: true
+      queue_size: 5000
+    retry_on_failure:
+      enabled: true
+
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    # Only these resource attributes become labels (service_name, service_version,
+    # deployment_environment_name). service.name and service.instance.id also fill `job` and
+    # `instance`, so replicas never overwrite each other. Everything else (process.*, host.*) stays
+    # on target_info, so a restart does not fork every series.
+    resource_constant_labels:
+      included: [service.name, service.version, deployment.environment.name]
+    # Idle series (for example a user who stopped chatting) are dropped from the endpoint after this.
+    metric_expiration: 10m
+
+  debug:
+    verbosity: basic
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, attributes/scrub, batch]
+      exporters: [otlp/traces]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, attributes/scrub, batch]
+      exporters: [debug]

@@ -1,0 +1,192 @@
+# Nightly: build and test all five repos from main, then boot the server stack
+# together and hit every health endpoint.
+#
+# Lives in the shared CI repo next to the other templates (all copied into that repo's
+# .github/workflows/), because it calls them by local path. That repo also carries
+# compose/docker-compose.yml from the infra lane and scripts/smoke-health.sh.
+#
+# Repository settings used (names only, no values in this file):
+#   vars.STACK_ORG            GitHub owner of the five repos (default: this repo's owner)
+#   secrets.STACK_READ_TOKEN  fine-grained token with contents:read on the five repos
+#                             (needed only if they are private)
+name: nightly-stack
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # 02:00 IST
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA to build in every repo
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-stack
+  cancel-in-progress: false
+
+jobs:
+  llm_orchestration:
+    uses: ./.github/workflows/python-ci.yml
+    with:
+      repository: ${{ format('{0}/llm_orchestration', vars.STACK_ORG || github.repository_owner) }}
+      ref: ${{ inputs.ref || 'main' }}
+      report-name: llm_orchestration-pytest
+    secrets:
+      CHECKOUT_TOKEN: ${{ secrets.STACK_READ_TOKEN }}
+
+  website_backend:
+    uses: ./.github/workflows/node-ci.yml
+    with:
+      repository: ${{ format('{0}/website_backend', vars.STACK_ORG || github.repository_owner) }}
+      ref: ${{ inputs.ref || 'main' }}
+      report-name: website_backend-vitest
+    secrets:
+      CHECKOUT_TOKEN: ${{ secrets.STACK_READ_TOKEN }}
+
+  pdf_katex:
+    uses: ./.github/workflows/node-ci.yml
+    with:
+      repository: ${{ format('{0}/pdf_katex', vars.STACK_ORG || github.repository_owner) }}
+      ref: ${{ inputs.ref || 'main' }}
+      report-name: pdf_katex-vitest
+    secrets:
+      CHECKOUT_TOKEN: ${{ secrets.STACK_READ_TOKEN }}
+
+  website_frontend:
+    uses: ./.github/workflows/next-ci.yml
+    with:
+      repository: ${{ format('{0}/website_frontend', vars.STACK_ORG || github.repository_owner) }}
+      ref: ${{ inputs.ref || 'main' }}
+      report-name: website_frontend-playwright
+    secrets:
+      CHECKOUT_TOKEN: ${{ secrets.STACK_READ_TOKEN }}
+
+  android:
+    uses: ./.github/workflows/android-ci.yml
+    with:
+      repository: ${{ format('{0}/5thbrain-android', vars.STACK_ORG || github.repository_owner) }}
+      ref: ${{ inputs.ref || 'main' }}
+      report-name: 5thbrain-android-reports
+    secrets:
+      CHECKOUT_TOKEN: ${{ secrets.STACK_READ_TOKEN }}
+
+  # Boots postgres, redis, minio and the four server repos with the infra lane's compose
+  # file. Runs in parallel with the per-repo jobs: a unit-test failure in one repo should
+  # not hide whether the stack still starts.
+  stack-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ORG: ${{ vars.STACK_ORG || github.repository_owner }}
+      REF: ${{ inputs.ref || 'main' }}
+      # Compose build contexts are expected to be ${STACK_ROOT}/<repo>.
+      STACK_ROOT: ${{ github.workspace }}/stack
+      COMPOSE_FILE: compose/docker-compose.yml
+      # Committed, non-secret CI values (throwaway passwords for throwaway containers).
+      COMPOSE_ENV_FILE: compose/.env.ci
+    steps:
+      - name: Check out CI repo (compose file, smoke script)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out llm_orchestration
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ORG }}/llm_orchestration
+          ref: ${{ env.REF }}
+          path: stack/llm_orchestration
+          token: ${{ secrets.STACK_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Check out website_backend
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ORG }}/website_backend
+          ref: ${{ env.REF }}
+          path: stack/website_backend
+          token: ${{ secrets.STACK_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Check out pdf_katex
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ORG }}/pdf_katex
+          ref: ${{ env.REF }}
+          path: stack/pdf_katex
+          token: ${{ secrets.STACK_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Check out website_frontend
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ORG }}/website_frontend
+          ref: ${{ env.REF }}
+          path: stack/website_frontend
+          token: ${{ secrets.STACK_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Record commits under test
+        run: |
+          {
+            echo "### Commits under test ($REF)"
+            for r in llm_orchestration website_backend pdf_katex website_frontend; do
+              echo "- $r: \`$(git -C "stack/$r" rev-parse --short HEAD)\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Preflight
+        run: |
+          for f in "$COMPOSE_FILE" "$COMPOSE_ENV_FILE"; do
+            if [ ! -f "$f" ]; then
+              echo "::error::$f is missing from the CI repo. Copy it from the infra lane (see README)."
+              exit 1
+            fi
+          done
+          docker compose -f "$COMPOSE_FILE" --env-file "$COMPOSE_ENV_FILE" config --quiet
+
+      - name: Build and start stack
+        run: >-
+          docker compose -f "$COMPOSE_FILE" --env-file "$COMPOSE_ENV_FILE"
+          up --build --detach --wait --wait-timeout 600
+
+      - name: Health smoke
+        env:
+          SMOKE_RETRIES: "10"
+        run: bash scripts/smoke-health.sh
+
+      - name: Dump container state and logs
+        if: failure()
+        run: |
+          docker compose -f "$COMPOSE_FILE" --env-file "$COMPOSE_ENV_FILE" ps --all
+          docker compose -f "$COMPOSE_FILE" --env-file "$COMPOSE_ENV_FILE" logs --no-color --timestamps --tail 300
+
+      - name: Tear down
+        if: always()
+        run: docker compose -f "$COMPOSE_FILE" --env-file "$COMPOSE_ENV_FILE" down --volumes --remove-orphans || true
+
+  report:
+    if: always()
+    needs: [llm_orchestration, website_backend, pdf_katex, website_frontend, android, stack-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Summarise
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          {
+            echo "### Nightly stack"
+            echo "| job | result |"
+            echo "|---|---|"
+            echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'
+          } >> "$GITHUB_STEP_SUMMARY"
+          bad=$(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')
+          if [ -n "$bad" ]; then
+            echo "::error::Nightly red: $bad"
+            exit 1
+          fi

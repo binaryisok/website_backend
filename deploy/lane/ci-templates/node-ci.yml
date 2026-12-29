@@ -1,0 +1,98 @@
+# Reusable CI for Node services (website_backend, pdf_katex).
+# npm ci, lint (if the repo has a lint script), typecheck, vitest.
+# Called from a repo's .github/workflows/ci.yml; see templates/callers/.
+name: node-ci
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: owner/name to check out. Empty means the calling repo.
+        type: string
+        default: ""
+      ref:
+        description: Git ref to check out. Empty means the triggering ref.
+        type: string
+        default: ""
+      node-version:
+        type: string
+        default: "22"
+      working-directory:
+        type: string
+        default: "."
+      vitest-args:
+        type: string
+        default: ""
+      timeout-minutes:
+        type: number
+        default: 20
+      report-name:
+        description: Artifact name; must be unique within one workflow run.
+        type: string
+        default: vitest-report
+    secrets:
+      CHECKOUT_TOKEN:
+        description: Read-only token, needed only to check out another private repo.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.CHECKOUT_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: npm ci
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint --if-present
+
+      - name: Typecheck
+        run: |
+          if [ "$(npm pkg get scripts.typecheck)" != "{}" ]; then
+            npm run typecheck
+          elif [ -f tsconfig.json ]; then
+            npx --no-install tsc --noEmit
+          else
+            echo "::notice::No typecheck script and no tsconfig.json; skipping typecheck"
+          fi
+
+      - name: Vitest
+        env:
+          VITEST_ARGS: ${{ inputs.vitest-args }}
+        # --no-install: vitest must be a declared devDependency, never fetched ad hoc.
+        # Testcontainers fixtures use the runner's Docker daemon; ubuntu-latest has one.
+        run: |
+          # shellcheck disable=SC2086 # VITEST_ARGS is split into separate arguments on purpose
+          npx --no-install vitest run \
+            --reporter=default --reporter=junit --outputFile.junit=vitest-report.xml \
+            $VITEST_ARGS
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.report-name }}
+          path: ${{ inputs.working-directory }}/vitest-report.xml
+          if-no-files-found: ignore
+          retention-days: 14

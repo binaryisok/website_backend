@@ -1,0 +1,144 @@
+# Reusable CI for the Next.js app (website_frontend).
+# npm ci, lint, typecheck, next build, then Playwright on Chromium only, bounded by
+# a hard step timeout so a hung browser or dev server cannot hold a runner.
+#
+# The repo's playwright.config.ts must start the built app itself, e.g.
+#   webServer: { command: "npm run start", url: "http://localhost:3000", reuseExistingServer: !process.env.CI }
+# and define a project named "chromium" (or override playwright-args).
+name: next-ci
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: owner/name to check out. Empty means the calling repo.
+        type: string
+        default: ""
+      ref:
+        description: Git ref to check out. Empty means the triggering ref.
+        type: string
+        default: ""
+      node-version:
+        type: string
+        default: "22"
+      working-directory:
+        type: string
+        default: "."
+      playwright-args:
+        type: string
+        default: "--project=chromium"
+      playwright-timeout-minutes:
+        description: Hard cap on the Playwright step. The suite's own global timeout is set 1 minute lower.
+        type: number
+        default: 15
+      timeout-minutes:
+        type: number
+        default: 30
+      report-name:
+        description: Artifact name prefix; must be unique within one workflow run.
+        type: string
+        default: playwright
+    secrets:
+      CHECKOUT_TOKEN:
+        description: Read-only token, needed only to check out another private repo.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.CHECKOUT_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: npm ci
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint --if-present
+
+      - name: Typecheck
+        run: |
+          if [ "$(npm pkg get scripts.typecheck)" != "{}" ]; then
+            npm run typecheck
+          else
+            npx --no-install tsc --noEmit
+          fi
+
+      - name: Cache Next.js build cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ inputs.working-directory }}/.next/cache
+          key: next-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory)) }}-${{ github.sha }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ hashFiles(format('{0}/package-lock.json', inputs.working-directory)) }}-
+
+      - name: Build
+        run: npx --no-install next build
+
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(npx --no-install playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+      - name: Install Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx --no-install playwright install --with-deps chromium
+
+      - name: Install Chromium system deps (browser restored from cache)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx --no-install playwright install-deps chromium
+
+      - name: Playwright (Chromium)
+        timeout-minutes: ${{ inputs.playwright-timeout-minutes }}
+        env:
+          PLAYWRIGHT_ARGS: ${{ inputs.playwright-args }}
+          PW_TIMEOUT_MINUTES: ${{ inputs.playwright-timeout-minutes }}
+          # Never start the report server on failure; it would block until the timeout.
+          PLAYWRIGHT_HTML_OPEN: never
+          PW_TEST_HTML_REPORT_OPEN: never
+        # --global-timeout makes Playwright stop and write its report a minute before
+        # the step's hard kill, so a timeout still leaves a trace to read.
+        run: |
+          global_ms=$(( (PW_TIMEOUT_MINUTES > 1 ? PW_TIMEOUT_MINUTES - 1 : 1) * 60000 ))
+          # shellcheck disable=SC2086 # PLAYWRIGHT_ARGS is split into separate arguments on purpose
+          npx --no-install playwright test \
+            --global-timeout="$global_ms" \
+            --reporter=list,html \
+            $PLAYWRIGHT_ARGS
+
+      - name: Upload Playwright report
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.report-name }}-report
+          path: |
+            ${{ inputs.working-directory }}/playwright-report/
+            ${{ inputs.working-directory }}/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

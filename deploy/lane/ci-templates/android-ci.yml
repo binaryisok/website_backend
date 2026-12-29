@@ -1,0 +1,116 @@
+# Reusable CI for the Android app (5thbrain-android, Kotlin/Compose).
+# JDK 21, find an existing Android SDK or install one, unit tests, then gradle check
+# (lint + all test tasks). Works on GitHub-hosted and self-hosted Linux runners.
+name: android-ci
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: owner/name to check out. Empty means the calling repo.
+        type: string
+        default: ""
+      ref:
+        description: Git ref to check out. Empty means the triggering ref.
+        type: string
+        default: ""
+      working-directory:
+        type: string
+        default: "."
+      unit-test-task:
+        type: string
+        default: testDebugUnitTest
+      runs-on:
+        description: Runner label. Use your self-hosted label if hosted runners are too slow.
+        type: string
+        default: ubuntu-latest
+      timeout-minutes:
+        type: number
+        default: 45
+      report-name:
+        description: Artifact name; must be unique within one workflow run.
+        type: string
+        default: android-reports
+    secrets:
+      CHECKOUT_TOKEN:
+        description: Read-only token, needed only to check out another private repo.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      CI: "true"
+      GRADLE_OPTS: -Dorg.gradle.console=plain
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.CHECKOUT_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Locate Android SDK
+        id: sdk
+        run: |
+          for d in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" /usr/local/lib/android/sdk "$HOME/Android/Sdk" /opt/android-sdk; do
+            if [ -n "$d" ] && { [ -d "$d/cmdline-tools" ] || [ -d "$d/platform-tools" ]; }; then
+              echo "Using Android SDK at $d"
+              echo "ANDROID_HOME=$d" >> "$GITHUB_ENV"
+              echo "ANDROID_SDK_ROOT=$d" >> "$GITHUB_ENV"
+              echo "found=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No Android SDK found; installing"
+          echo "found=false" >> "$GITHUB_OUTPUT"
+
+      - name: Install Android SDK
+        if: steps.sdk.outputs.found != 'true'
+        uses: android-actions/setup-android@v3
+
+      - name: Accept SDK licenses
+        # AGP downloads missing platforms and build-tools itself once licenses are accepted.
+        run: |
+          sdkmanager=""
+          for c in "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
+            if [ -x "$c" ]; then sdkmanager="$c"; break; fi
+          done
+          if [ -z "$sdkmanager" ]; then echo "::error::sdkmanager not found under $ANDROID_HOME"; exit 1; fi
+          yes | "$sdkmanager" --licenses > /dev/null || true
+
+      - name: Set up Gradle
+        # Validates the wrapper checksum and caches ~/.gradle.
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        env:
+          UNIT_TEST_TASK: ${{ inputs.unit-test-task }}
+        run: ./gradlew "$UNIT_TEST_TASK" --continue --stacktrace
+
+      - name: Gradle check
+        # Includes lint and every test task; unit tests from the previous step are up to date.
+        run: ./gradlew check --continue --stacktrace
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.report-name }}
+          path: |
+            ${{ inputs.working-directory }}/**/build/reports/
+            ${{ inputs.working-directory }}/**/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14

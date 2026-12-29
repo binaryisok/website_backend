@@ -1,0 +1,127 @@
+# Reusable CI for Python services (llm_orchestration).
+# Lint with ruff, then pytest. Uses uv when the repo has uv.lock, pip otherwise.
+# Called from a repo's .github/workflows/ci.yml; see templates/callers/.
+name: python-ci
+
+on:
+  workflow_call:
+    inputs:
+      repository:
+        description: owner/name to check out. Empty means the calling repo.
+        type: string
+        default: ""
+      ref:
+        description: Git ref to check out. Empty means the triggering ref.
+        type: string
+        default: ""
+      python-version:
+        type: string
+        default: "3.12"
+      working-directory:
+        type: string
+        default: "."
+      pytest-args:
+        type: string
+        default: ""
+      timeout-minutes:
+        type: number
+        default: 20
+      report-name:
+        description: Artifact name; must be unique within one workflow run.
+        type: string
+        default: pytest-report
+    secrets:
+      CHECKOUT_TOKEN:
+        description: Read-only token, needed only to check out another private repo.
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      CI: "true"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.CHECKOUT_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Detect package manager
+        id: pm
+        run: |
+          if [ -f uv.lock ]; then echo "tool=uv" >> "$GITHUB_OUTPUT"; else echo "tool=pip" >> "$GITHUB_OUTPUT"; fi
+
+      - if: steps.pm.outputs.tool == 'uv'
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ inputs.python-version }}
+          enable-cache: true
+          cache-dependency-glob: ${{ inputs.working-directory }}/uv.lock
+
+      - if: steps.pm.outputs.tool == 'pip'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            ${{ inputs.working-directory }}/requirements*.txt
+            ${{ inputs.working-directory }}/pyproject.toml
+
+      - name: Install (uv)
+        if: steps.pm.outputs.tool == 'uv'
+        # --frozen: fail if uv.lock is out of date instead of silently re-resolving.
+        run: |
+          uv sync --frozen --all-extras --all-groups
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install (pip)
+        if: steps.pm.outputs.tool == 'pip'
+        run: |
+          python -m venv .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+          . .venv/bin/activate
+          python -m pip install --upgrade pip
+          if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt
+          elif [ -f requirements.txt ]; then pip install -r requirements.txt
+          fi
+          if [ -f pyproject.toml ]; then pip install -e ".[dev]" || pip install -e .; fi
+          python -m pip install ruff pytest
+
+      - name: Ruff lint
+        run: ruff check --output-format=github .
+
+      - name: Ruff format
+        run: ruff format --check --diff .
+
+      - name: Pytest
+        env:
+          PYTEST_ARGS: ${{ inputs.pytest-args }}
+        # Testcontainers fixtures use the runner's Docker daemon; ubuntu-latest has one.
+        run: |
+          set +e
+          # shellcheck disable=SC2086 # PYTEST_ARGS is split into separate arguments on purpose
+          python -m pytest -ra --junitxml=pytest-report.xml $PYTEST_ARGS
+          code=$?
+          # Exit code 5 means "no tests collected": treat as a failure so an empty suite
+          # cannot look green.
+          if [ "$code" -eq 5 ]; then echo "::error::pytest collected no tests"; fi
+          exit "$code"
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.report-name }}
+          path: ${{ inputs.working-directory }}/pytest-report.xml
+          if-no-files-found: ignore
+          retention-days: 14

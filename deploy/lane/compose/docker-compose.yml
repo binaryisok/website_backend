@@ -1,0 +1,271 @@
+# JEE study platform: full local / single-host stack.
+#
+# Setup (see ../runbooks/deploy.md):
+#   cp .env.example stack.env        # fill in every value, never commit stack.env
+#   ./render-env.sh stack.env        # writes ./.env (compose interpolation) and ./env/*.env
+#   docker compose up -d --wait
+#   docker compose --profile observability up -d --wait   # adds collector, Prometheus, Grafana, Jaeger
+#
+# Each container only receives the env files it is listed with below. No values live in this file
+# except fixed in-container ports, which the services' PORT variables must match.
+
+name: ${COMPOSE_PROJECT_NAME:-jee}
+
+x-app: &app
+  restart: unless-stopped
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+x-otel-dep: &otel-dep
+  # Starts the collector first when the observability profile is enabled; ignored otherwise.
+  condition: service_started
+  required: false
+
+services:
+  # ------------------------------------------------------------------ data
+  postgres:
+    <<: *app
+    image: pgvector/pgvector:1.0.0-pg17
+    env_file: [./env/postgres.env]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs once, on an empty data volume only: creates the vector extension, per-service roles and schemas.
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    shm_size: 256mb
+    healthcheck:
+      # -h 127.0.0.1 on purpose: the init-time server listens on the socket only, so this stays
+      # red until initdb scripts are finished and the real server accepts TCP.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 2s
+
+  redis:
+    <<: *app
+    image: redis:8.4-alpine
+    user: redis
+    env_file: [./env/redis.env]
+    # Password goes into a 0600 config file instead of argv so it does not show in `ps`.
+    # noeviction: queue keys must never be evicted under memory pressure.
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf 'requirepass %s\nappendonly yes\nmaxmemory-policy noeviction\n' "$$REDIS_PASSWORD" > /tmp/redis.conf
+        exec redis-server /tmp/redis.conf
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+      start_interval: 1s
+
+  minio:
+    <<: *app
+    # The upstream minio/minio Docker Hub image is no longer published; override MINIO_IMAGE with
+    # a pinned digest from your registry for anything beyond local use.
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest}
+    env_file: [./env/minio.env]
+    command: ["server", "/data", "--console-address", ":9001"]
+    volumes:
+      - miniodata:/data
+    ports:
+      # Browsers upload and download through presigned URLs, so the S3 API must be reachable.
+      - "${HOST_BIND_ADDR:-127.0.0.1}:${MINIO_API_HOST_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
+    healthcheck:
+      # mc needs a writable config dir; the image's HOME is read-only for uid 65532.
+      test: ["CMD-SHELL", "MC_CONFIG_DIR=/tmp/.mc mc ready local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+      start_interval: 2s
+
+  minio-init:
+    # One-shot: buckets (versioned), app policy and app user. Idempotent; safe on every `up`.
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest}
+    env_file: [./env/minio.env, ./env/minio_init.env]
+    entrypoint: ["sh", "/init/init.sh"]
+    volumes:
+      - ./minio:/init:ro
+    depends_on:
+      minio: { condition: service_healthy }
+    restart: "no"
+
+  # -------------------------------------------------------------- migrations
+  website_backend_migrate:
+    # Same image as website_backend. Owns schema `app`. Must be expand-only (see runbooks/rollback.md).
+    image: ${IMAGE_REGISTRY:-jee}/website_backend:${WEBSITE_BACKEND_TAG:-local}
+    env_file: [./env/shared.env, ./env/website_backend.env]
+    command: ["npm", "run", "migrate"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  llm_orchestration_migrate:
+    # Same image as llm_orchestration. Owns schema `orchestration`.
+    image: ${IMAGE_REGISTRY:-jee}/llm_orchestration:${LLM_ORCHESTRATION_TAG:-local}
+    env_file: [./env/shared.env, ./env/llm_orchestration.env]
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  # ------------------------------------------------------------------- apps
+  pdf_katex:
+    <<: *app
+    image: ${IMAGE_REGISTRY:-jee}/pdf_katex:${PDF_KATEX_TAG:-local}
+    build: { context: "${PDF_KATEX_SRC:-../../pdf_katex}" }
+    env_file: [./env/shared.env, ./env/pdf_katex.env]
+    expose: ["3001"]
+    depends_on:
+      minio-init: { condition: service_completed_successfully }
+      otel-collector: *otel-dep
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  llm_orchestration:
+    <<: *app
+    image: ${IMAGE_REGISTRY:-jee}/llm_orchestration:${LLM_ORCHESTRATION_TAG:-local}
+    build: { context: "${LLM_ORCHESTRATION_SRC:-../../llm_orchestration}" }
+    env_file: [./env/shared.env, ./env/llm_orchestration.env]
+    expose: ["8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+      llm_orchestration_migrate: { condition: service_completed_successfully }
+      otel-collector: *otel-dep
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request as u; sys.exit(0 if u.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+      start_interval: 2s
+
+  website_backend:
+    <<: *app
+    image: ${IMAGE_REGISTRY:-jee}/website_backend:${WEBSITE_BACKEND_TAG:-local}
+    build: { context: "${WEBSITE_BACKEND_SRC:-../../website_backend}" }
+    env_file: [./env/shared.env, ./env/website_backend.env]
+    ports:
+      - "${HOST_BIND_ADDR:-127.0.0.1}:${BACKEND_HOST_PORT:-8080}:8080"
+    # Must exceed TUTOR_WS_DRAIN_TIMEOUT_SECONDS so open tutor sockets get a 1012 close and can resume.
+    stop_grace_period: ${WEBSITE_BACKEND_STOP_GRACE:-45s}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+      website_backend_migrate: { condition: service_completed_successfully }
+      llm_orchestration: { condition: service_healthy }
+      pdf_katex: { condition: service_healthy }
+      otel-collector: *otel-dep
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  website_frontend:
+    <<: *app
+    image: ${IMAGE_REGISTRY:-jee}/website_frontend:${WEBSITE_FRONTEND_TAG:-local}
+    build: { context: "${WEBSITE_FRONTEND_SRC:-../../website_frontend}" }
+    env_file: [./env/shared.env, ./env/website_frontend.env]
+    ports:
+      - "${HOST_BIND_ADDR:-127.0.0.1}:${FRONTEND_HOST_PORT:-3000}:3000"
+    depends_on:
+      website_backend: { condition: service_healthy }
+      otel-collector: *otel-dep
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  # ---------------------------------------------------- observability profile
+  otel-collector:
+    <<: *app
+    profiles: [observability]
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    env_file: [./env/otel_collector.env]
+    volumes:
+      - ../otel/collector-config.yaml:/etc/otelcol/config.yaml:ro
+    expose: ["4317", "4318", "8888", "8889", "13133"]
+    depends_on:
+      jaeger: { condition: service_started }
+    # Distroless image: no shell for a healthcheck. Prometheus alerts on `up{job="otel-collector"}`.
+
+  jaeger:
+    <<: *app
+    profiles: [observability]
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:${JAEGER_HOST_PORT:-16686}:16686"
+
+  prometheus:
+    <<: *app
+    profiles: [observability]
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  grafana:
+    <<: *app
+    profiles: [observability]
+    image: grafana/grafana:13.0.16
+    env_file: [./env/grafana.env]
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3030}:3000"
+    depends_on:
+      prometheus: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  promdata:
+  grafanadata:

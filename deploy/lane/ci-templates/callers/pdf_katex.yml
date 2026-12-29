@@ -1,0 +1,22 @@
+# Copy to pdf_katex/.github/workflows/ci.yml.
+# Calls the shared template in the CI repo. Replace "jeeprep/ci" with the real
+# owner/repo, and pin @main to a tag or commit SHA once the templates are released.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    uses: jeeprep/ci/.github/workflows/node-ci.yml@main
+    with:
+      node-version: "22"
