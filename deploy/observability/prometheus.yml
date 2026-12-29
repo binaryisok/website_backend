@@ -10,6 +10,11 @@ global:
   scrape_timeout: 10s
   evaluation_interval: 15s
 
+# Alert rules (OBS-2). OtelCollectorDown selects the lane stack's otel-collector job
+# (deploy/lane/compose/observability/prometheus.yml) and stays silent here.
+rule_files:
+  - rules/*.yml
+
 scrape_configs:
   # Fastify + prom-client (src/metrics.ts): http_requests_total, http_request_duration_seconds,
   # job_queue_depth and the worker counters.

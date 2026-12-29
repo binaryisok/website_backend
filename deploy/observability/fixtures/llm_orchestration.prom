@@ -1,0 +1,88 @@
+# Exposition of llm_orchestration app/metrics.py at 34e135b, generated with its own
+# prometheus_client after one observation per label set that app/tracing.py,
+# app/gateway.py and app/ledger.py can produce. Regenerate when those files change.
+# HELP llm_requests_total Completed HTTP requests and socket sessions
+# TYPE llm_requests_total counter
+llm_requests_total{outcome="200",protocol="http"} 1.0
+llm_requests_total{outcome="500",protocol="http"} 1.0
+llm_requests_total{outcome="accepted",protocol="websocket"} 1.0
+llm_requests_total{outcome="1008",protocol="websocket"} 1.0
+llm_requests_total{outcome="1009",protocol="websocket"} 1.0
+llm_requests_total{outcome="1011",protocol="websocket"} 1.0
+llm_requests_total{outcome="1013",protocol="websocket"} 1.0
+llm_requests_total{outcome="error",protocol="websocket"} 1.0
+# HELP llm_requests_created Completed HTTP requests and socket sessions
+# TYPE llm_requests_created gauge
+llm_requests_created{outcome="200",protocol="http"} 1.7985770e+09
+llm_requests_created{outcome="500",protocol="http"} 1.7985770e+09
+llm_requests_created{outcome="accepted",protocol="websocket"} 1.7985770e+09
+llm_requests_created{outcome="1008",protocol="websocket"} 1.7985770e+09
+llm_requests_created{outcome="1009",protocol="websocket"} 1.7985770e+09
+llm_requests_created{outcome="1011",protocol="websocket"} 1.7985770e+09
+llm_requests_created{outcome="1013",protocol="websocket"} 1.7985770e+09
+llm_requests_created{outcome="error",protocol="websocket"} 1.7985770e+09
+# HELP llm_request_duration_seconds HTTP request or socket session lifetime
+# TYPE llm_request_duration_seconds histogram
+llm_request_duration_seconds_bucket{le="0.005",protocol="http"} 0.0
+llm_request_duration_seconds_bucket{le="0.025",protocol="http"} 0.0
+llm_request_duration_seconds_bucket{le="0.1",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="0.25",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="0.5",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="1.0",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="2.5",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="5.0",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="10.0",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="30.0",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="60.0",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="120.0",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="180.0",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="600.0",protocol="http"} 2.0
+llm_request_duration_seconds_bucket{le="+Inf",protocol="http"} 2.0
+llm_request_duration_seconds_count{protocol="http"} 2.0
+llm_request_duration_seconds_sum{protocol="http"} 0.2
+llm_request_duration_seconds_bucket{le="0.005",protocol="websocket"} 0.0
+llm_request_duration_seconds_bucket{le="0.025",protocol="websocket"} 0.0
+llm_request_duration_seconds_bucket{le="0.1",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="0.25",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="0.5",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="1.0",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="2.5",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="5.0",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="10.0",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="30.0",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="60.0",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="120.0",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="180.0",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="600.0",protocol="websocket"} 6.0
+llm_request_duration_seconds_bucket{le="+Inf",protocol="websocket"} 6.0
+llm_request_duration_seconds_count{protocol="websocket"} 6.0
+llm_request_duration_seconds_sum{protocol="websocket"} 0.6
+# HELP llm_request_duration_seconds_created HTTP request or socket session lifetime
+# TYPE llm_request_duration_seconds_created gauge
+llm_request_duration_seconds_created{protocol="http"} 1.7985770e+09
+llm_request_duration_seconds_created{protocol="websocket"} 1.7985770e+09
+# HELP llm_active_streams In-flight provider streams including connection and retries
+# TYPE llm_active_streams gauge
+llm_active_streams 0.0
+# HELP llm_provider_errors_total Terminal provider failures
+# TYPE llm_provider_errors_total counter
+llm_provider_errors_total{code="upstream_unavailable"} 1.0
+llm_provider_errors_total{code="service_unavailable"} 1.0
+llm_provider_errors_total{code="upstream_timeout"} 1.0
+# HELP llm_provider_errors_created Terminal provider failures
+# TYPE llm_provider_errors_created gauge
+llm_provider_errors_created{code="upstream_unavailable"} 1.7985770e+09
+llm_provider_errors_created{code="service_unavailable"} 1.7985770e+09
+llm_provider_errors_created{code="upstream_timeout"} 1.7985770e+09
+# HELP llm_budget_rejections_total Rejected ledger admissions
+# TYPE llm_budget_rejections_total counter
+llm_budget_rejections_total{metric="daily_nanos"} 1.0
+llm_budget_rejections_total{metric="requests_per_minute"} 1.0
+llm_budget_rejections_total{metric="tokens_per_minute"} 1.0
+llm_budget_rejections_total{metric="concurrency"} 1.0
+# HELP llm_budget_rejections_created Rejected ledger admissions
+# TYPE llm_budget_rejections_created gauge
+llm_budget_rejections_created{metric="daily_nanos"} 1.7985770e+09
+llm_budget_rejections_created{metric="requests_per_minute"} 1.7985770e+09
+llm_budget_rejections_created{metric="tokens_per_minute"} 1.7985770e+09
+llm_budget_rejections_created{metric="concurrency"} 1.7985770e+09

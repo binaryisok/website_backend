@@ -1,0 +1,102 @@
+# promtool test rules deploy/observability/tests/*.test.yml
+# llm_requests_total labels match llm_orchestration app/metrics.py and
+# app/tracing.py (see deploy/observability/fixtures/llm_orchestration.prom).
+rule_files:
+  - ../rules/platform.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: tutor sockets ending in 1011
+    interval: 1m
+    input_series:
+      - series: 'llm_requests_total{job="llm_orchestration",instance="llm:8000",protocol="websocket",outcome="accepted"}'
+        values: "0+9x40"
+      - series: 'llm_requests_total{job="llm_orchestration",instance="llm:8000",protocol="websocket",outcome="1011"}'
+        values: "0+1x40"
+      # HTTP failures do not count towards the socket ratio.
+      - series: 'llm_requests_total{job="llm_orchestration",instance="llm:8000",protocol="http",outcome="500"}'
+        values: "0+50x40"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: TutorSocketErrors
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: TutorSocketErrors
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: llm_orchestration
+            exp_annotations:
+              summary: "10% of tutor sockets end in an internal error"
+              description: "Upstream tutor sessions are closing with 1011 or an exception (only counted with at least 12 sessions in 10 minutes). Check llm_orchestration logs and its database."
+      - eval_time: 25m
+        alertname: TutorSocketBusy
+        exp_alerts: []
+
+  - name: tutor sockets refused as busy
+    interval: 1m
+    input_series:
+      - series: 'llm_requests_total{job="llm_orchestration",instance="llm:8000",protocol="websocket",outcome="accepted"}'
+        values: "0+7x40"
+      - series: 'llm_requests_total{job="llm_orchestration",instance="llm:8000",protocol="websocket",outcome="1013"}'
+        values: "0+3x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: TutorSocketBusy
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              service: llm_orchestration
+            exp_annotations:
+              summary: "30% of tutor sockets are refused as busy"
+              description: "Sessions close with 1013 because the stream slots are full or a conversation is already open elsewhere."
+      - eval_time: 30m
+        alertname: TutorSocketErrors
+        exp_alerts: []
+
+  - name: a quiet hour with one failed socket stays quiet
+    interval: 1m
+    input_series:
+      - series: 'llm_requests_total{job="llm_orchestration",instance="llm:8000",protocol="websocket",outcome="accepted"}'
+        values: "0+0.1x60"
+      - series: 'llm_requests_total{job="llm_orchestration",instance="llm:8000",protocol="websocket",outcome="error"}'
+        values: "0x30 1x30"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: TutorSocketErrors
+        exp_alerts: []
+
+  - name: upstream and collector down
+    interval: 1m
+    input_series:
+      - series: 'up{job="llm_orchestration",instance="llm:8000"}'
+        values: "0x10"
+      - series: 'up{job="otel-collector",instance="otel-collector:8888"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: TutorUpstreamDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: llm_orchestration
+              job: llm_orchestration
+              instance: llm:8000
+            exp_annotations:
+              summary: "llm_orchestration llm:8000 is down"
+              description: "Tutor sockets, voice and grading depend on it."
+      - eval_time: 3m
+        alertname: OtelCollectorDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OtelCollectorDown
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              service: otel-collector
+              job: otel-collector
+              instance: otel-collector:8888
+            exp_annotations:
+              summary: "OpenTelemetry collector otel-collector:8888 is down"
+              description: "Traces and pushed metrics are being dropped."

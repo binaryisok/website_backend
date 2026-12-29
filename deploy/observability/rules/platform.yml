@@ -1,0 +1,64 @@
+# Tutor sockets and the telemetry pipeline.
+# The backend relays every tutor socket over a signed websocket to
+# llm_orchestration, which counts each session once when it ends in
+# llm_requests_total{protocol="websocket",outcome=...}. The outcome is
+# "accepted" (closed by the peer), the server's close code ("1008" policy,
+# "1009" too big, "1011" internal error, "1013" busy) or "error".
+groups:
+  - name: tutor_sockets
+    rules:
+      - alert: TutorSocketErrors
+        expr: |
+          (
+              sum(rate(llm_requests_total{job="llm_orchestration",protocol="websocket",outcome=~"1011|error"}[10m]))
+            /
+              sum(rate(llm_requests_total{job="llm_orchestration",protocol="websocket"}[10m]))
+          ) > 0.05
+          and
+          sum(rate(llm_requests_total{job="llm_orchestration",protocol="websocket"}[10m])) > 0.02
+        for: 10m
+        labels:
+          severity: page
+          service: llm_orchestration
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of tutor sockets end in an internal error"
+          description: "Upstream tutor sessions are closing with 1011 or an exception (only counted with at least 12 sessions in 10 minutes). Check llm_orchestration logs and its database."
+
+      - alert: TutorSocketBusy
+        expr: |
+          (
+              sum(rate(llm_requests_total{job="llm_orchestration",protocol="websocket",outcome="1013"}[15m]))
+            /
+              sum(rate(llm_requests_total{job="llm_orchestration",protocol="websocket"}[15m]))
+          ) > 0.2
+          and
+          sum(rate(llm_requests_total{job="llm_orchestration",protocol="websocket"}[15m])) > 0.02
+        for: 15m
+        labels:
+          severity: ticket
+          service: llm_orchestration
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of tutor sockets are refused as busy"
+          description: "Sessions close with 1013 because the stream slots are full or a conversation is already open elsewhere."
+
+      - alert: TutorUpstreamDown
+        expr: up{job="llm_orchestration"} == 0
+        for: 2m
+        labels:
+          severity: page
+          service: llm_orchestration
+        annotations:
+          summary: "llm_orchestration {{ $labels.instance }} is down"
+          description: "Tutor sockets, voice and grading depend on it."
+
+  - name: telemetry
+    rules:
+      - alert: OtelCollectorDown
+        expr: up{job="otel-collector"} == 0
+        for: 5m
+        labels:
+          severity: ticket
+          service: otel-collector
+        annotations:
+          summary: "OpenTelemetry collector {{ $labels.instance }} is down"
+          description: "Traces and pushed metrics are being dropped."

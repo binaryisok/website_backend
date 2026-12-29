@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Checks prometheus.yml and dashboards/platform.json against a running platform stack.
+# Checks prometheus.yml, rules/ and every dashboard in dashboards/ against a running platform stack.
 #
 #   KEEP_STACK=1 deploy/platform/run.sh     # boot the stack, run the e2e traffic, leave it up
 #   deploy/observability/verify.sh          # exit 0 when every scrape target is up and every query checks out
 #
 # Starts Prometheus with prometheus.yml on the stack's Compose network, waits for three scrapes,
-# runs check.mjs (see its header for what it checks) and removes the container again.
+# runs check.mjs on each dashboard (see its header for what it checks), requires every alert rule
+# to have evaluated without error, and removes the container again.
 #
 #   STACK_NETWORK     Compose network to join (default: ${COMPOSE_PROJECT_NAME:-jee-integration}_default)
 #   PROMETHEUS_IMAGE  default prom/prometheus:v3.17.0
@@ -23,7 +24,7 @@ docker network inspect "$NETWORK" >/dev/null 2>&1 \
   || { echo "verify.sh: network $NETWORK not found; start the stack with KEEP_STACK=1 deploy/platform/run.sh" >&2; exit 2; }
 
 run=(docker run -d --rm --name "$NAME" --network "$NETWORK" -p 127.0.0.1::9090 --user 65534:65534
-  --read-only --tmpfs /prometheus:mode=1777 -v "$HERE/prometheus.yml:/etc/prometheus/prometheus.yml:ro")
+  --read-only --tmpfs /prometheus:mode=1777 -v "$HERE/prometheus.yml:/etc/prometheus/prometheus.yml:ro" -v "$HERE/rules:/etc/prometheus/rules:ro")
 [[ -n ${PROMETHEUS_BIN:-} ]] && run+=(-v "$PROMETHEUS_BIN:/usr/local/bin/prometheus-verify:ro" --entrypoint /usr/local/bin/prometheus-verify)
 "${run[@]}" "$IMAGE" --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus \
   --web.listen-address=0.0.0.0:9090 >/dev/null
@@ -37,4 +38,18 @@ echo "verify.sh: Prometheus at $URL on $NETWORK; waiting $((3 * interval + 5))s 
 sleep $((3 * interval + 5))
 
 flags=(); [[ ${REQUIRE_SAMPLES:-0} == 1 ]] && flags+=(--require-samples)
-node "$HERE/check.mjs" "${flags[@]}" "$URL" "$HERE/dashboards/platform.json"
+status=0
+for dashboard in "$HERE"/dashboards/*.json; do
+  echo "verify.sh: $(basename "$dashboard")"
+  node "$HERE/check.mjs" "${flags[@]}" "$URL" "$dashboard" || status=1
+done
+# Every rule file loaded and every rule evaluated cleanly (health "ok", no lastError).
+curl -fsS "$URL/api/v1/rules" | node -e '
+  const { data } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  const rules = data.groups.flatMap((g) => g.rules);
+  const bad = rules.filter((r) => r.health !== "ok");
+  for (const r of rules) console.log(`${r.health === "ok" ? "OK     " : "FAIL   "} rule ${r.name}${r.lastError ? `: ${r.lastError}` : ""}`);
+  console.log(`verify.sh: ${rules.length - bad.length} of ${rules.length} rules ok, ${rules.filter((r) => r.state === "firing").length} firing`);
+  process.exit(rules.length && !bad.length ? 0 : 1);
+' || status=1
+exit $status

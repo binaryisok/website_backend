@@ -1,0 +1,126 @@
+# promtool test rules deploy/observability/tests/*.test.yml
+# Series names and labels match what src/metrics.ts exposes;
+# test/observability.test.ts checks that against a live /metrics.
+rule_files:
+  - ../rules/backend.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: 5xx ratio per route, ignoring quiet routes and /metrics
+    interval: 1m
+    input_series:
+      - series: 'http_requests_total{job="website_backend",instance="api-1:8080",method="GET",route="/v1/jobs/:id",outcome="2xx"}'
+        values: "0+54x30"
+      - series: 'http_requests_total{job="website_backend",instance="api-1:8080",method="GET",route="/v1/jobs/:id",outcome="5xx"}'
+        values: "0+6x30"
+      # 10% errors but one request a minute: below the traffic floor.
+      - series: 'http_requests_total{job="website_backend",instance="api-1:8080",method="GET",route="/v1/ready",outcome="2xx"}'
+        values: "0+0.9x30"
+      - series: 'http_requests_total{job="website_backend",instance="api-1:8080",method="GET",route="/v1/ready",outcome="5xx"}'
+        values: "0+0.1x30"
+      # A failing scrape endpoint is covered by BackendUnavailable instead.
+      - series: 'http_requests_total{job="website_backend",instance="api-1:8080",method="GET",route="/metrics",outcome="5xx"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: BackendHighErrorRatio
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: BackendHighErrorRatio
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: website_backend
+              route: /v1/jobs/:id
+            exp_annotations:
+              summary: "More than 5% of /v1/jobs/:id responses are 5xx"
+              description: "10% of requests to /v1/jobs/:id returned 5xx over the last 5 minutes (routes with at least 15 requests in 5 minutes)."
+
+  - name: backend down after two failed minutes of scrapes
+    interval: 1m
+    input_series:
+      - series: 'up{job="website_backend",instance="api-1:8080"}'
+        values: "1 1 1 0 0 0 0 0 1"
+      - series: 'up{job="website_backend",instance="api-2:8080"}'
+        values: "1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: BackendUnavailable
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: BackendUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: website_backend
+              job: website_backend
+              instance: api-1:8080
+            exp_annotations:
+              summary: "Backend api-1:8080 is down or cannot reach PostgreSQL"
+              description: "The /metrics scrape of api-1:8080 has failed for 2 minutes. Check /v1/ready and the database connection."
+      - eval_time: 8m
+        alertname: BackendUnavailable
+        exp_alerts: []
+
+  - name: queue backlog uses the maximum across replicas
+    interval: 1m
+    input_series:
+      - series: 'job_queue_depth{job="website_backend",instance="api-1:8080"}'
+        values: "60x20"
+      - series: 'job_queue_depth{job="website_backend",instance="api-2:8080"}'
+        values: "60x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: JobQueueBacklog
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: JobQueueBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              service: website_backend
+            exp_annotations:
+              summary: "60 jobs waiting to be claimed"
+              description: "More than 50 claimable jobs (including expired leases) for 15 minutes. Workers are stopped, too few or stuck on a downstream call."
+
+  - name: two replicas at 30 do not add up to a backlog
+    interval: 1m
+    input_series:
+      - series: 'job_queue_depth{job="website_backend",instance="api-1:8080"}'
+        values: "30x20"
+      - series: 'job_queue_depth{job="website_backend",instance="api-2:8080"}'
+        values: "30x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: JobQueueBacklog
+        exp_alerts: []
+
+  - name: job failures summed over per-process counters, across a restart
+    interval: 1m
+    input_series:
+      # api-2 restarts at minute 20 and its counter starts again from 0.
+      - series: 'job_failures_total{job="website_backend",instance="api-1:8080"}'
+        values: "0+0.2x40"
+      - series: 'job_failures_total{job="website_backend",instance="api-2:8080"}'
+        values: "0+0.2x20 0+0.2x20"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: JobFailuresIncreasing
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              service: website_backend
+            exp_annotations:
+              summary: "About 6 jobs failed in 15 minutes"
+              description: "Jobs are being committed as failed. Check worker logs by request_id and the job kind in the route field."
+
+  - name: three failures in 15 minutes stay quiet
+    interval: 1m
+    input_series:
+      - series: 'job_failures_total{job="website_backend",instance="api-1:8080"}'
+        values: "0+0.2x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: JobFailuresIncreasing
+        exp_alerts: []

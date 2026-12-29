@@ -244,17 +244,22 @@ test("Prometheus scraping a test backend returns data for every backend panel", 
 		await sleep(500);
 	}
 	// Only panels that read the backend (or the synthetic up series) can have data here.
+	// The OBS-2 alerts dashboard (deploy/observability/dashboards/alerts.json) is checked the same way.
+	const alerts = JSON.parse(
+		readFileSync("deploy/observability/dashboards/alerts.json", "utf8"),
+	);
 	const backendOnly = {
-		panels: dashboard.panels.filter((p: { targets?: { expr: string }[] }) =>
-			p.targets?.every(
-				(target) =>
-					!/job="(?!website_backend")/.test(target.expr) &&
-					(/job="website_backend"/.test(target.expr) ||
-						/^sum by \(job\) \(up\{/.test(target.expr)),
-			),
+		panels: [...dashboard.panels, ...alerts.panels].filter(
+			(p: { targets?: { expr: string }[] }) =>
+				p.targets?.every(
+					(target) =>
+						!/job="(?!website_backend")/.test(target.expr) &&
+						(/job="website_backend"/.test(target.expr) ||
+							/^sum by \(job\) \(up\{/.test(target.expr)),
+				),
 		),
 	};
-	assert.ok(backendOnly.panels.length >= 10);
+	assert.ok(backendOnly.panels.length >= 14);
 	let report: Awaited<ReturnType<typeof check>> | undefined;
 	for (let i = 0; i < 40; i++) {
 		await fetch(`http://${backend}/v1/health`);
