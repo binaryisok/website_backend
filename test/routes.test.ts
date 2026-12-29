@@ -174,6 +174,21 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		["grading.requested", "worksheet.requested"],
 	);
 	await run("get", "/v1/analytics/events", 401);
+	const { id: peerId } = await run("get", "/v1/auth/me", 200, { token: other });
+	const admin = [
+		"/v1/admin/accounts",
+		"/v1/admin/accounts/{id}",
+		"/v1/admin/jobs",
+		"/v1/admin/usage",
+	];
+	for (const path of admin) {
+		await run("get", path, 401, { id: peerId });
+		await run("get", path, 403, { token, id: peerId });
+	}
+	await pool.query("UPDATE accounts SET role='admin' WHERE id=$1", [peerId]);
+	for (const path of admin)
+		await run("get", path, 200, { token: other, id: peerId });
+	await pool.query("UPDATE accounts SET role='student' WHERE id=$1", [peerId]);
 	await run("get", "/v1/account/export", 401);
 	await run("delete", "/v1/account", 401);
 	const conversation = randomUUID();

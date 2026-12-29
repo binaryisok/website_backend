@@ -1,3 +1,4 @@
+import { adminRoutes } from "./admin.js";
 import { analyticsRoutes } from "./analytics.js";
 import { metrics } from "./metrics.js";
 import { usageRoute } from "./usage.js";
@@ -95,6 +96,7 @@ export function buildApp({
 		gateway(api, { pool, access, ...options });
 		usageRoute(api, { pool, ...options });
 		analyticsRoutes(api, pool);
+		adminRoutes(api, pool);
 		await jobs(api, pool, options.llm);
 		const files = await migrationFiles();
 		const probe = {

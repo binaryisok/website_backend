@@ -87,6 +87,18 @@ retain off-host. Rehearse restore into an empty isolated database with
 `pg_restore -U postgres --exit-on-error -d postgres < "$BACKUP"`.
 
 
+## Admin read access
+
+`/v1/admin/accounts`, `/v1/admin/accounts/{id}`, `/v1/admin/jobs` and
+`/v1/admin/usage` are read-only and return 403 unless the caller's
+`accounts.role` is `admin`. The API reads the role from PostgreSQL on every
+request, so a grant or revoke applies to existing access tokens at once.
+There is no API for granting the role. Two people run
+`UPDATE accounts SET role='admin' WHERE email='name@example.org'` together (emails are stored in lowercase), and record
+who did it and why. Route `/v1/admin/` only through an internal ingress path.
+These reads write no audit row yet. The request log records the admin's
+`account_id`, route and `request_id`.
+
 ## Rollback
 
 Migration 004 backfills the queue and tutor turns, so stop all old writers.

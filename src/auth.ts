@@ -75,6 +75,14 @@ export async function authenticate(request: FastifyRequest): Promise<string> {
 	return (await resolveSession(request)).id;
 }
 
+// The role comes from the accounts row on every request, never from a token claim.
+export async function requireAdmin(request: FastifyRequest): Promise<string> {
+	const current = await resolveSession(request);
+	if (current.role !== "admin")
+		throw fault(403, "UNAUTHORIZED", "Admin role required");
+	return current.id;
+}
+
 function resolveSession(request: FastifyRequest) {
 	return request.server.getDecorator<ResolveSession>("resolveSession")(request);
 }
