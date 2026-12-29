@@ -1,3 +1,4 @@
+import { jobs } from "./jobs.js";
 import type { Pool } from "pg";
 import { auth } from "./auth.js";
 import Fastify from "fastify";
@@ -27,6 +28,7 @@ export function buildApp({ pool, secret }: { pool: Pool; secret: string }) {
 	});
 	app.register(async (api) => {
 		await auth(api, pool, secret);
+		await jobs(api, pool);
 		api.get(
 			"/v1/health",
 			{

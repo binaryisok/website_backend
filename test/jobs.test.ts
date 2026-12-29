@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { Pool } from "pg";
+import { buildApp } from "../src/app.js";
+import { migrate } from "../src/db.js";
+import { claim, finish, validateLease } from "../src/queue.js";
+
+test("worker lease duration is bounded in whole seconds", () => {
+	for (const seconds of [-1, 0, 0.5, NaN, Infinity, 3601])
+		assert.throws(() => validateLease(seconds), RangeError);
+	for (const seconds of [1, 60, 3600])
+		assert.equal(validateLease(seconds), seconds);
+});
+
+test("worksheet submission, replay, ownership and lease recovery", async (t) => {
+	const connectionString = process.env.DATABASE_URL;
+	assert.ok(connectionString);
+	const schema = `jobs_${randomBytes(8).toString("hex")}`;
+	const pool = new Pool({
+		connectionString,
+		options: `-c search_path=${schema}`,
+	});
+	const app = buildApp({ pool, secret: randomBytes(32).toString("hex") });
+	t.after(async () => {
+		await app.close();
+		try {
+			await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+		} finally {
+			await pool.end();
+		}
+	});
+	await pool.query(`CREATE SCHEMA ${schema}`);
+	await migrate(pool);
+	const spec = JSON.parse(readFileSync("openapi.json", "utf8"));
+	const ajv = new Ajv2020();
+	ajv.addFormat("uuid", /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
+	const created = ajv.compile(
+		spec.paths["/v1/jobs"].post.responses[202].content["application/json"]
+			.schema,
+	);
+	const fetched = ajv.compile(
+		spec.paths["/v1/jobs/{id}"].get.responses[200].content["application/json"]
+			.schema,
+	);
+	async function register() {
+		const response = await app.inject({
+			method: "POST",
+			url: "/v1/auth/register",
+			payload: {
+				email: `${randomUUID()}@example.org`,
+				password: randomBytes(16).toString("hex"),
+			},
+		});
+		assert.equal(response.statusCode, 201);
+		return `Bearer ${response.json().access_token}`;
+	}
+	const owner = await register();
+	const peer = await register();
+	const key = randomUUID();
+	const payload = {
+		kind: "worksheet",
+		topic: "Electrostatics",
+		question_count: 10,
+	};
+	function post(
+		authorization: string,
+		body: object = payload,
+		token: string | undefined = key,
+	) {
+		return app.inject({
+			method: "POST",
+			url: "/v1/jobs",
+			payload: body,
+			headers: {
+				authorization,
+				...(token ? { "idempotency-key": token } : {}),
+			},
+		});
+	}
+	function get(authorization: string, id: string) {
+		return app.inject({
+			method: "GET",
+			url: `/v1/jobs/${id}`,
+			headers: { authorization },
+		});
+	}
+	assert.equal((await post("")).statusCode, 401);
+	for (const invalid of ["", "bad key", "x".repeat(129)]) {
+		assert.equal((await post(owner, payload, invalid)).statusCode, 400);
+	}
+	for (const change of [
+		{ kind: "other" },
+		{ question_count: 0 },
+		{ question_count: 51 },
+		{ question_count: "1" },
+		{ topic: " " },
+		{ topic: "\0" },
+		{ topic: "\ud800" },
+		{ status: "running" },
+	]) {
+		assert.equal(
+			(await post(owner, { ...payload, ...change })).statusCode,
+			400,
+		);
+	}
+	assert.equal(await claim(pool), undefined);
+	const responses = await Promise.all(
+		Array.from({ length: 6 }, () => post(owner)),
+	);
+	const id = responses[0].json().id;
+	for (const response of responses) {
+		assert.equal(response.statusCode, 202);
+		assert.ok(created(response.json()));
+		assert.deepEqual(response.json(), {
+			id,
+			kind: "worksheet",
+			status: "queued",
+		});
+	}
+	const conflict = await post(owner, { ...payload, topic: "Optics" });
+	assert.equal(conflict.statusCode, 409);
+	assert.equal(conflict.json().code, "CONFLICT");
+	assert.equal((await get(peer, id)).statusCode, 404);
+	assert.equal((await get(owner, randomUUID())).statusCode, 404);
+	assert.equal((await get(owner, "invalid")).statusCode, 400);
+	assert.equal((await get("", id)).statusCode, 401);
+	const second = await post(peer);
+	assert.equal(second.statusCode, 202);
+	const other = second.json().id;
+	assert.notEqual(other, id);
+
+	const claims = await Promise.all([claim(pool), claim(pool), claim(pool)]);
+	const first = claims.find((job) => job?.id === id);
+	const next = claims.find((job) => job?.id === other);
+	assert.ok(first && next);
+	assert.equal(claims.filter(Boolean).length, 2);
+	assert.deepEqual(first.request, payload);
+	assert.equal((await get(owner, id)).json().status, "running");
+	await pool.query("UPDATE job_queue SET available_at=now() WHERE job_id=$1", [
+		id,
+	]);
+	assert.equal(await finish(pool, first, "failed"), false);
+	const replacement = await claim(pool);
+	assert.ok(replacement);
+	assert.equal(replacement.id, id);
+	assert.notEqual(replacement.lease_id, first.lease_id);
+	assert.equal(await finish(pool, first, "failed"), false);
+	assert.equal(await finish(pool, replacement, "succeeded"), true);
+	assert.equal(await finish(pool, replacement, "failed"), false);
+	assert.equal(await finish(pool, next, "failed"), true);
+	for (const [user, job, status] of [
+		[owner, id, "succeeded"],
+		[peer, other, "failed"],
+	] as const) {
+		const result = await get(user, job);
+		assert.equal(result.statusCode, 200);
+		assert.ok(fetched(result.json()));
+		assert.deepEqual(result.json(), { id: job, kind: "worksheet", status });
+		assert.deepEqual((await post(user)).json(), result.json());
+	}
+	assert.equal(await claim(pool), undefined);
+});
