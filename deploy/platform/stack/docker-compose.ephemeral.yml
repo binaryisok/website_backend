@@ -1,0 +1,19 @@
+# Overlay for throwaway runs (run.sh): every stateful path lives in RAM, so each run starts
+# from empty state and nothing is written to the host disk.
+#   docker compose -f docker-compose.yml -f docker-compose.ephemeral.yml up -d --wait
+services:
+  postgres:
+    volumes: !override
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    tmpfs: ["/var/lib/postgresql/data:size=512m,mode=0700,uid=999,gid=999"]
+  redis:
+    volumes: !reset []
+    tmpfs: ["/data:size=64m,uid=999,gid=1000"]
+  minio:
+    volumes: !reset []
+    tmpfs: ["/data:size=128m,mode=1777"]
+  llm_orchestration:
+    volumes: !override
+      - ./fake-llm/models.yaml:/srv/models.yaml:ro
+      - tls:/tls:ro
+    tmpfs: ["/data:size=32m,uid=10001,gid=10001"]

@@ -4,3 +4,6 @@ dist
 !.env.example
 deploy/lane/compose/env/
 deploy/lane/compose/stack.env
+
+deploy/platform/stack/.env
+deploy/platform/src/

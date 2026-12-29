@@ -1,0 +1,213 @@
+# Local integration stack for the JEE study platform.
+#   ./gen-env.sh && docker compose up --build -d --wait
+# Env names, ports and health paths come from each service's Dockerfile, .env.example and code:
+#   website_backend   src/server.ts       PORT DATABASE_URL JWT_SECRET LLM_URL LLM_HMAC_SECRET PDF_URL PDF_HMAC_SECRET PDF_AUTH_KEY
+#                     GET /v1/health; migrations run on boot (src/db.ts migrate(), advisory-locked)
+#   llm_orchestration app/service.py      ENABLE_PRIVATE_ROUTES LLM_HMAC_SECRET ORCHESTRATION_DSN REDIS_URL BACKEND_URL LEDGER_PATH DAILY_LIMIT_NANOS
+#                     GET /v1/health; app/schema.sql applied in lifespan on boot
+#   pdf_katex         src/app.ts          AUTH_KEY PORT CHROME_PATH POOL_SIZE; GET /health (503 until the browser pool is ready)
+#   website_frontend  lib/api/client.ts   STUDY_API_URL STUDY_SOCKET_ORIGIN; GET /health
+name: ${COMPOSE_PROJECT_NAME:-jee-integration}
+
+x-app: &app
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "3" }
+
+services:
+  postgres:
+    <<: *app
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: study
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run gen-env.sh}
+      WEBSITE_BACKEND_DB_PASSWORD: ${WEBSITE_BACKEND_DB_PASSWORD:?}
+      LLM_ORCHESTRATION_DB_PASSWORD: ${LLM_ORCHESTRATION_DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Creates the vector extension and one role + schema per service on an empty volume.
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d study"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+
+  redis:
+    <<: *app
+    image: redis:7-alpine
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD:?}" }
+    command: ["sh", "-c", "umask 077; printf 'requirepass %s\\nappendonly yes\\n' \"$$REDIS_PASSWORD\" > /tmp/redis.conf; exec redis-server /tmp/redis.conf"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+      start_interval: 1s
+
+  minio:
+    <<: *app
+    image: cgr.dev/chainguard/minio:latest
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+    command: ["server", "/data"]
+    volumes: [miniodata:/data]
+    ports: ["127.0.0.1:${MINIO_HOST_PORT:-19000}:9000"]
+    healthcheck:
+      test: ["CMD-SHELL", "MC_CONFIG_DIR=/tmp/.mc mc ready local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+      start_interval: 1s
+
+  # One-shot: self-signed cert for the fake model provider (the model catalog only accepts https).
+  fake-llm-tls:
+    image: pgvector/pgvector:pg16
+    entrypoint: ["sh", "-c", "[ -s /tls/cert.pem ] || openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=fake-llm -addext subjectAltName=DNS:fake-llm -keyout /tls/key.pem -out /tls/cert.pem 2>/dev/null; chmod 644 /tls/*.pem"]
+    volumes: [tls:/tls]
+    restart: "no"
+
+  # Deterministic OpenAI-compatible SSE stand-in. Runs from the llm_orchestration image (has uvicorn).
+  fake-llm:
+    <<: *app
+    image: jee-integration/llm_orchestration:local
+    pull_policy: never
+    working_dir: /fake
+    command: ["/srv/.venv/bin/uvicorn", "provider:app", "--host", "0.0.0.0", "--port", "8443", "--ssl-certfile", "/tls/cert.pem", "--ssl-keyfile", "/tls/key.pem"]
+    volumes:
+      - ./fake-llm/provider.py:/fake/provider.py:ro
+      - tls:/tls:ro
+    depends_on:
+      fake-llm-tls: { condition: service_completed_successfully }
+      llm_orchestration: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/srv/.venv/bin/python", "-c", "import ssl,urllib.request as u; u.urlopen('https://127.0.0.1:8443/health', timeout=3, context=ssl._create_unverified_context())"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+      start_interval: 1s
+
+  pdf_katex:
+    <<: *app
+    init: false # image runs tini
+    image: jee-integration/pdf_katex:local
+    build: { context: "${SRC_DIR:-../src}/pdf_katex" }
+    environment:
+      PORT: "3001"
+      AUTH_KEY: ${PDF_AUTH_KEY:?}
+      CHROME_PATH: /usr/bin/chromium
+      POOL_SIZE: "1"
+      RETENTION_DAYS: "90" # read by pdf_katex main after 9281218
+      HOME: /tmp
+      # Chromium's sandbox needs user namespaces, which Docker's default seccomp profile and
+      # no-new-privileges block. Local harness only; the container is the isolation boundary here.
+      CHROME_NO_SANDBOX: ${CHROME_NO_SANDBOX:-1}
+    # Chromium profiles go to RAM, as in deploy/renderer.yaml (emptyDir medium: Memory).
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    expose: ["3001"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+      start_interval: 2s
+
+  llm_orchestration:
+    <<: *app
+    image: jee-integration/llm_orchestration:local
+    build: { context: "${SRC_DIR:-../src}/llm_orchestration" }
+    environment:
+      ENABLE_PRIVATE_ROUTES: "1"
+      LLM_HMAC_SECRET: ${LLM_HMAC_SECRET:?}
+      ORCHESTRATION_DSN: postgresql://llm_orchestration:${LLM_ORCHESTRATION_DB_PASSWORD}@postgres:5432/study
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      BACKEND_URL: http://website_backend:8080
+      LEDGER_PATH: /data/usage.sqlite
+      DAILY_LIMIT_NANOS: "100000000"
+      USER_CONCURRENCY: "2"
+      RETENTION_DAYS: "90" # read by llm_orchestration main after 9ffdb3e
+      OTEL_SERVICE_NAME: llm-orchestration
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?}
+      # httpx trusts this bundle, so the fake provider's self-signed cert verifies.
+      SSL_CERT_FILE: /tls/cert.pem
+    volumes:
+      - ./fake-llm/models.yaml:/srv/models.yaml:ro
+      - tls:/tls:ro
+      - ledger:/data
+    expose: ["8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      fake-llm-tls: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", ".venv/bin/python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/v1/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+
+  website_backend:
+    <<: *app
+    image: jee-integration/website_backend:local
+    build: { context: "${SRC_DIR:-../src}/website_backend" }
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgresql://website_backend:${WEBSITE_BACKEND_DB_PASSWORD}@postgres:5432/study
+      JWT_SECRET: ${JWT_SECRET:?}
+      LLM_URL: http://llm_orchestration:8000
+      LLM_HMAC_SECRET: ${LLM_HMAC_SECRET:?}
+      PDF_URL: http://pdf_katex:3001
+      PDF_HMAC_SECRET: ${PDF_HMAC_SECRET:?}
+      PDF_AUTH_KEY: ${PDF_AUTH_KEY:?}
+    ports: ["127.0.0.1:${BACKEND_HOST_PORT:-18080}:8080"]
+    stop_grace_period: 10s
+    depends_on:
+      postgres: { condition: service_healthy }
+      llm_orchestration: { condition: service_healthy }
+      pdf_katex: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+
+  website_frontend:
+    <<: *app
+    image: jee-integration/website_frontend:local
+    build: { context: "${SRC_DIR:-../src}/website_frontend" }
+    environment:
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      STUDY_API_URL: http://website_backend:8080
+      STUDY_SOCKET_ORIGIN: http://127.0.0.1:${BACKEND_HOST_PORT:-18080}
+    ports: ["127.0.0.1:${FRONTEND_HOST_PORT:-13000}:3000"]
+    depends_on:
+      website_backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+      start_interval: 1s
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  ledger:
+  tls:
