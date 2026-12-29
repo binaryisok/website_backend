@@ -306,6 +306,15 @@ test("M3 gateway and jobs with signed fake services", {
 				});
 			const snapshot = await usage(token);
 			assert.equal(snapshot.statusCode, 200);
+			const usageContract = JSON.parse(readFileSync("openapi.json", "utf8"))
+				.paths["/v1/usage"].get;
+			assert.equal(usageContract.operationId, "getAccountUsage");
+			assert(
+				new Ajv().validate(
+					usageContract.responses[200].content["application/json"].schema,
+					snapshot.json(),
+				),
+			);
 			assert.match(snapshot.headers["cache-control"] as string, /no-store/);
 			assert.deepEqual(snapshot.json(), {
 				...meter,
@@ -365,11 +374,14 @@ test("M3 gateway and jobs with signed fake services", {
 				audio: "YWJj",
 			});
 			assert.equal(second.type, "audio");
+			// Resume reads committed history. Wait for the terminal event before closing.
+			const voiceDone = await c.next();
+			assert.equal(voiceDone.type, "done");
 			c.ws.close();
 			const r = await connect();
 			await r.exchange({ ...auth, last_event_id: 2 });
 			assert.deepEqual(await r.next(), second);
-			assert.equal((await r.next()).type, "done");
+			assert.deepEqual(await r.next(), voiceDone);
 			assert.equal(
 				(
 					await r.exchange({

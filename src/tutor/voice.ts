@@ -17,6 +17,7 @@ const body = T.Object(
 	},
 	{ additionalProperties: false },
 );
+const error = { $ref: "ApiError#" };
 const security = [{ bearerAuth: [] }];
 const path = "/v1/tutor/sessions/:session_id";
 const missing = () => fault(404, "NOT_FOUND", "Recording unavailable");
@@ -45,13 +46,31 @@ export function voiceRoutes(
 		path + "/voice",
 		{
 			bodyLimit: 2561024,
+			preValidation: async (req) => {
+				if (
+					typeof req.body?.audio_b64 === "string" &&
+					req.body.audio_b64.length > 2560000
+				)
+					throw fault(413, "PAYLOAD_TOO_LARGE", "Recording too long");
+			},
 			schema: {
+				operationId: "submitRecordedTurn",
 				security,
 				params,
 				body,
 				description:
 					"Pro recorded turn. Send up to 60 seconds of base64 mono signed little-endian PCM16 at 16 kHz. Retry with the same client_message_id. Transcript and reply appear in message history.",
-				response: { 200: T.Object({ message_id: uuid }) },
+				response: {
+					200: T.Object({ message_id: uuid }),
+					401: error,
+					403: error,
+					404: error,
+					409: error,
+					413: error,
+					429: error,
+					502: error,
+					503: error,
+				},
 			},
 		},
 		async (req) => {
@@ -114,10 +133,13 @@ export function voiceRoutes(
 		{
 			schema: {
 				security,
+				operationId: "playTutorAudio",
 				params: playback,
 				description:
 					"Owner-only WAV playback for a completed assistant message while retained.",
 				response: {
+					401: error,
+					404: error,
 					200: {
 						description: "Mono PCM16 at 24 kHz",
 						content: {

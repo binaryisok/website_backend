@@ -1,3 +1,4 @@
+import { purgeArtifacts } from "../src/workers/retention.js";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
 import { on, once } from "node:events";
@@ -268,7 +269,29 @@ test("v2 frontend voice and text over signed orchestration, transcript history a
 		).statusCode,
 		413,
 	);
+	const contract = JSON.parse(readFileSync("openapi.json", "utf8")).paths;
+	const basePath = "/v1/tutor/sessions/{session_id}";
+	const recording = contract[basePath + "/voice"].post;
+	assert.equal(recording.operationId, "submitRecordedTurn");
+	const checkBody = schemas.compile(
+		recording.requestBody.content["application/json"].schema,
+	);
+	assert(checkBody(upload.payload));
+	const over = {
+		...upload.payload,
+		audio_b64: Buffer.alloc(1920002).toString("base64"),
+	};
+	assert(!checkBody(over));
+	const rejection = await app.inject({ ...upload, payload: over });
+	assert.equal(rejection.statusCode, 413);
+	assert.equal(rejection.json().code, "PAYLOAD_TOO_LARGE");
 	const recorded = await app.inject(upload);
+	assert(
+		schemas.validate(
+			recording.responses[200].content["application/json"].schema,
+			recorded.json(),
+		),
+	);
 	assert.equal(recorded.statusCode, 200);
 	assert.deepEqual((await app.inject(upload)).json(), recorded.json());
 	assert.equal(calls, 4);
@@ -276,6 +299,13 @@ test("v2 frontend voice and text over signed orchestration, transcript history a
 		const url = history + "/" + id + "/audio";
 		const play = await app.inject({ url, headers });
 		assert.equal(play.statusCode, 200);
+		const playback = contract[basePath + "/messages/{message_id}/audio"].get;
+		assert.equal(playback.operationId, "playTutorAudio");
+		assert.equal(play.headers["content-type"], "audio/wav");
+		assert.equal(
+			playback.responses[200].content["audio/wav"].schema.format,
+			"binary",
+		);
 		assert.equal(play.rawPayload.toString("ascii", 0, 4), "RIFF");
 		assert.equal(play.rawPayload.subarray(44).toString("base64"), "AQIDBA==");
 		assert.equal((await app.inject({ url })).statusCode, 401);
@@ -285,4 +315,33 @@ test("v2 frontend voice and text over signed orchestration, transcript history a
 			404,
 		);
 	}
+
+	const messages = async () =>
+		(await app.inject({ url: history, headers })).json().items as {
+			id: string;
+		}[];
+	assert(
+		(await messages()).some(
+			(item) => item.id === upload.payload.client_message_id,
+		),
+	);
+	await pool.query(
+		"UPDATE tutor_events SET created_at=now()-interval '91 days' WHERE conversation_id=$1",
+		[session_id],
+	);
+	await purgeArtifacts(pool, 90);
+	assert(
+		!(await messages()).some(
+			(item) => item.id === upload.payload.client_message_id,
+		),
+	);
+	assert.equal(
+		(
+			await app.inject({
+				url: history + "/" + recorded.json().message_id + "/audio",
+				headers,
+			})
+		).statusCode,
+		404,
+	);
 });

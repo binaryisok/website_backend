@@ -62,10 +62,13 @@ export function usageRoute(
 		"/v1/usage",
 		{
 			schema: {
+				operationId: "getAccountUsage",
 				security: [{ bearerAuth: [] }],
 				description:
 					"Signed-in account's current minute model calls and tokens including reservations. resets_at is the next minute boundary in Unix seconds. Tutor turns reset daily at midnight UTC. Free accounts require available request and token budgets before new tutor turns and grading submissions.",
 				response: {
+					401: { $ref: "ApiError#" },
+					503: { $ref: "ApiError#" },
 					200: T.Object({
 						...minute.properties,
 						tutor_turns: count,
