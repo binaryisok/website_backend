@@ -128,25 +128,35 @@ test("M3 gateway and jobs with signed fake services", {
 		path: "/internal/v2/tutor",
 	});
 	let calls = 0;
+	const identities = new Map<string, string>();
+	let upgrades = 0;
 	let hold!: (ws: WebSocket) => void;
 	const held = new Promise<WebSocket>((resolve) => {
 		hold = resolve;
 	});
 	fake.on("connection", (ws, req) => {
 		verify(req);
+		upgrades++;
+		let upstreamId = "";
 		let ready = false;
 		ws.on("message", (raw) => {
 			const data = JSON.parse(raw.toString());
 			if (!ready) {
 				assert.equal(data.type, "auth");
 				assert.equal(data.version, 2);
-				assert.ok(data.token);
+				upstreamId = data.conversation_id;
+				assert(
+					typeof data.token === "string" &&
+						identities.get(upstreamId.split(":")[0]) === data.token,
+					"upstream must authenticate as conversation owner",
+				);
 				ready = true;
 				ws.send(
 					JSON.stringify({ type: "ready", version: 2, heartbeat_seconds: 20 }),
 				);
 				return;
 			}
+			assert.equal(upstreamId.split(":")[1], data.client_message_id);
 			calls++;
 			if (data.text === "disconnect") return ws.terminate();
 			if (data.text === "hold") return hold(ws);
@@ -208,6 +218,7 @@ test("M3 gateway and jobs with signed fake services", {
 		conversation_id: randomUUID(),
 		access_token: token,
 	};
+	identities.set(auth.conversation_id, token);
 	const turn = { type: "text", text: "hi", client_message_id: "a" };
 	const validate = new Ajv().compile(server);
 	async function connect() {
@@ -249,6 +260,7 @@ test("M3 gateway and jobs with signed fake services", {
 			c.ws.send("{");
 			assert.equal((await c.next()).code, "BAD_REQUEST");
 			assert.equal((await c.closed)[0], 4400);
+			assert.equal(upgrades, 0);
 		},
 	);
 	await t.test(
@@ -311,6 +323,14 @@ test("M3 gateway and jobs with signed fake services", {
 				(await r.exchange({ ...turn, client_message_id: "d" })).code,
 				"QUOTA",
 			);
+			const fresh = await connect();
+			assert.equal(
+				(await fresh.exchange({ ...auth, conversation_id: randomUUID() })).type,
+				"ready",
+			);
+			assert.equal((await fresh.exchange(turn)).code, "QUOTA");
+			fresh.ws.close();
+			assert.equal(upgrades, 3);
 			assert.equal(calls, 3);
 			const headers = { authorization: `Bearer ${token}` };
 			const me = await app.inject({ url: "/v1/auth/me", headers });
@@ -323,6 +343,39 @@ test("M3 gateway and jobs with signed fake services", {
 			);
 			assert.equal((await r.next()).type, "done");
 			r.ws.close();
+		},
+	);
+	await t.test(
+		"conversation authorization matrix for open and resume",
+		async () => {
+			for (const [owner, intruder] of [
+				[token, other],
+				[other, token],
+			]) {
+				const login = {
+					...auth,
+					access_token: owner,
+					conversation_id: randomUUID(),
+				};
+				const first = await connect();
+				assert.equal((await first.exchange(login)).type, "ready");
+				first.ws.close();
+				for (const access_token of [intruder, owner]) {
+					const socket = await connect();
+					const result = await socket.exchange({
+						...login,
+						access_token,
+						last_event_id: 0,
+					});
+					if (access_token === owner) {
+						assert.equal(result.type, "ready");
+						socket.ws.close();
+					} else {
+						assert.equal(result.code, "UNAUTHORIZED");
+						assert.equal((await socket.closed)[0], 4401);
+					}
+				}
+			}
 		},
 	);
 	await t.test(
@@ -402,6 +455,7 @@ test("M3 gateway and jobs with signed fake services", {
 				access_token: other,
 				conversation_id: randomUUID(),
 			};
+			identities.set(login.conversation_id, other);
 			await c.exchange(login);
 			await r.exchange(login);
 			const message = { ...turn, text: "hold" };
@@ -424,6 +478,8 @@ test("M3 gateway and jobs with signed fake services", {
 			assert.equal((await c.next()).type, "done");
 			assert.equal((await c.closed)[0], 1012);
 			await closing;
+			assert.equal(upgrades, 5);
+			assert.equal(calls, 5);
 		},
 	);
 });

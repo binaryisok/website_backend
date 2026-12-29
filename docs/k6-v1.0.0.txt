@@ -1,0 +1,109 @@
+2026-12-29 | GHCR v1.0.0 (digest in runbook.md) | fresh Compose PostgreSQL 18
+k6 v2.4.0, Linux loopback, no upstreams. Measures job acceptance/read and socket readiness, not worker completion.
+4 VUs x 10 iterations. HTTP p95 225.93 ms, socket ready p95 14.14 ms.
+docker run --rm --network host -i grafana/k6@sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e run --quiet - <load/public.js
+
+  █ THRESHOLDS
+
+    checks
+    ✓ 'rate==1' rate=100.00%
+
+    http_req_duration{name:evaluations_read}
+    ✓ 'p(95)<150' p(95)=5.67ms
+
+    http_req_duration{name:evaluations}
+    ✓ 'p(95)<150' p(95)=12.19ms
+
+    http_req_duration{name:health}
+    ✓ 'p(95)<150' p(95)=5.07ms
+
+    http_req_duration{name:jobs_read}
+    ✓ 'p(95)<150' p(95)=7.19ms
+
+    http_req_duration{name:jobs}
+    ✓ 'p(95)<150' p(95)=16.66ms
+
+    http_req_duration{name:login}
+    ✓ 'p(95)<750' p(95)=266.04ms
+
+    http_req_duration{name:logout}
+    ✓ 'p(95)<150' p(95)=11.08ms
+
+    http_req_duration{name:me}
+    ✓ 'p(95)<150' p(95)=9.15ms
+
+    http_req_duration{name:pdfs_read}
+    ✓ 'p(95)<150' p(95)=8.52ms
+
+    http_req_duration{name:pdfs}
+    ✓ 'p(95)<150' p(95)=14.14ms
+
+    http_req_duration{name:refresh}
+    ✓ 'p(95)<150' p(95)=12.46ms
+
+    http_req_duration{name:register}
+    ✓ 'p(95)<750' p(95)=271.18ms
+
+    iterations
+    ✓ 'count==40' count=40
+
+    socket_ready
+    ✓ 'p(95)<150' p(95)=14.14ms
+
+  █ TOTAL RESULTS
+
+    checks_total.......: 520     108.168935/s
+    checks_succeeded...: 100.00% 520 out of 520
+    checks_failed......: 0.00%   0 out of 520
+
+    ✓ health
+    ✓ register
+    ✓ login
+    ✓ refresh
+    ✓ me
+    ✓ jobs
+    ✓ jobs_read
+    ✓ evaluations
+    ✓ evaluations_read
+    ✓ pdfs
+    ✓ pdfs_read
+    ✓ ready
+    ✓ logout
+
+    CUSTOM
+    socket_ready...................: avg=6.4ms    min=1ms      med=5ms      max=20ms     p(90)=11ms     p(95)=14.14ms
+
+    HTTP
+    http_req_duration..............: avg=37.36ms  min=158.38µs med=4.25ms   max=334.23ms p(90)=180.18ms p(95)=225.93ms
+      { expected_response:true }...: avg=37.36ms  min=158.38µs med=4.25ms   max=334.23ms p(90)=180.18ms p(95)=225.93ms
+      { name:evaluations_read }....: avg=2.67ms   min=897.44µs med=2.36ms   max=9.76ms   p(90)=4.74ms   p(95)=5.67ms
+      { name:evaluations }.........: avg=5.67ms   min=2.09ms   med=5.31ms   max=18.75ms  p(90)=9.44ms   p(95)=12.19ms
+      { name:health }..............: avg=1.05ms   min=158.38µs med=352.63µs max=6.74ms   p(90)=4.24ms   p(95)=5.07ms
+      { name:jobs_read }...........: avg=2.7ms    min=968.04µs med=2.01ms   max=8.54ms   p(90)=5.21ms   p(95)=7.19ms
+      { name:jobs }................: avg=7.26ms   min=2.13ms   med=5.92ms   max=20.93ms  p(90)=14.51ms  p(95)=16.66ms
+      { name:login }...............: avg=198.73ms min=146.18ms med=189.1ms  max=271.94ms p(90)=237.73ms p(95)=266.04ms
+      { name:logout }..............: avg=4.35ms   min=1.22ms   med=3.04ms   max=17.82ms  p(90)=9.96ms   p(95)=11.08ms
+      { name:me }..................: avg=4.01ms   min=1.07ms   med=3.34ms   max=11.14ms  p(90)=8.39ms   p(95)=9.15ms
+      { name:pdfs_read }...........: avg=3.11ms   min=667.67µs med=1.79ms   max=11.53ms  p(90)=6.45ms   p(95)=8.52ms
+      { name:pdfs }................: avg=6.34ms   min=1.45ms   med=4.84ms   max=16.86ms  p(90)=12.74ms  p(95)=14.14ms
+      { name:refresh }.............: avg=5.27ms   min=1.65ms   med=4.18ms   max=22.99ms  p(90)=10.78ms  p(95)=12.46ms
+      { name:register }............: avg=207.21ms min=146.56ms med=204.89ms max=334.23ms p(90)=256.16ms p(95)=271.18ms
+    http_req_failed................: 0.00%  0 out of 480
+    http_reqs......................: 480    99.848248/s
+
+    EXECUTION
+    iteration_duration.............: avg=457.73ms min=353.51ms med=449ms    max=648.92ms p(90)=533.2ms  p(95)=553.32ms
+    iterations.....................: 40     8.320687/s
+    vus............................: 4      min=4        max=4
+    vus_max........................: 4      min=4        max=4
+
+    NETWORK
+    data_received..................: 194 kB 40 kB/s
+    data_sent......................: 233 kB 49 kB/s
+
+    WEBSOCKET
+    ws_connecting..................: avg=1.48ms   min=517.65µs med=867.83µs max=5.65ms   p(90)=3.92ms   p(95)=4.71ms
+    ws_msgs_received...............: 40     8.320687/s
+    ws_msgs_sent...................: 40     8.320687/s
+    ws_session_duration............: avg=6.53ms   min=1.83ms   med=5.17ms   max=20.33ms  p(90)=10.87ms  p(95)=13.61ms
+    ws_sessions....................: 40     8.320687/s
