@@ -23,15 +23,18 @@
   "type": "module",
   "dependencies": {
     "@fastify/swagger": "^9.10.0",
+    "@sinclair/typebox": "^0.34.52",
+    "ajv": "^8.21.0",
     "fastify": "^5.12.10",
     "jose": "^6.3.1",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
     "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
-    "ajv": "^8.21.0",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   },

@@ -6,9 +6,14 @@ export type Worksheet = {
 	question_count: number;
 };
 
+export type Work =
+	| Worksheet
+	| { kind: "evaluation"; script: string }
+	| { kind: "pdf"; html: string };
 type Job = {
+	result?: object | null;
 	id: string;
-	kind: Worksheet["kind"];
+	kind: Work["kind"];
 	status: "queued" | "running" | "succeeded" | "failed";
 };
 
@@ -16,7 +21,7 @@ export async function enqueue(
 	pool: Pool,
 	account: string,
 	key: string,
-	request: Worksheet,
+	request: Work,
 ) {
 	const values = [account, key, request];
 	const inserted = await pool.query<Job>(
@@ -45,13 +50,13 @@ export async function enqueue(
 
 export async function lookup(pool: Pool, account: string, id: string) {
 	const result = await pool.query<Job>(
-		`SELECT id, request->>'kind' AS kind,status FROM jobs WHERE account_id=$1 AND id=$2`,
+		`SELECT id, request->>'kind' AS kind,status,result FROM jobs WHERE account_id=$1 AND id=$2`,
 		[account, id],
 	);
 	return result.rows[0];
 }
 
-type Claim = { id: string; lease_id: string; request: Worksheet };
+type Claim = { id: string; lease_id: string; request: Work };
 
 export function validateLease(seconds: number) {
 	if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 3600) {
@@ -63,11 +68,12 @@ export function validateLease(seconds: number) {
 export async function claim(
 	pool: Pool,
 	seconds = 60,
+	kinds: string[] = ["worksheet", "evaluation", "pdf"],
 ): Promise<Claim | undefined> {
 	const result = await pool.query<Claim>(
 		`WITH candidate AS (
-            SELECT job_id FROM job_queue WHERE available_at<=now()
-            ORDER BY available_at,job_id LIMIT 1 FOR UPDATE SKIP LOCKED
+            SELECT job_id FROM job_queue JOIN jobs ON jobs.id=job_id WHERE available_at<=now() AND request->>'kind'=ANY($2::text[])
+            ORDER BY available_at,job_id LIMIT 1 FOR UPDATE OF job_queue SKIP LOCKED
         ), leased AS (
             UPDATE job_queue SET lease_id=gen_random_uuid(),
                 available_at=clock_timestamp()+make_interval(secs=>$1)
@@ -76,7 +82,7 @@ export async function claim(
         )
         UPDATE jobs SET status='running' FROM leased WHERE jobs.id=leased.job_id
         RETURNING jobs.id,leased.lease_id,jobs.request`,
-		[validateLease(seconds)],
+		[validateLease(seconds), kinds],
 	);
 	return result.rows[0];
 }
@@ -85,6 +91,7 @@ export async function finish(
 	pool: Pool,
 	claim: Claim,
 	status: "succeeded" | "failed",
+	output?: object,
 ) {
 	const result = await pool.query(
 		`WITH completed AS (
@@ -92,8 +99,8 @@ export async function finish(
             WHERE job_id=$1 AND lease_id=$2 AND available_at>clock_timestamp()
             RETURNING job_id
         )
-        UPDATE jobs SET status=$3 FROM completed WHERE jobs.id=completed.job_id`,
-		[claim.id, claim.lease_id, status],
+        UPDATE jobs SET status=$3,result=$4 FROM completed WHERE jobs.id=completed.job_id`,
+		[claim.id, claim.lease_id, status, output],
 	);
 	return result.rowCount === 1;
 }

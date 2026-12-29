@@ -77,6 +77,17 @@ function resolveSession(request: FastifyRequest) {
 	return request.server.getDecorator<ResolveSession>("resolveSession")(request);
 }
 
+export function gradingIdentity(secret: string) {
+	return (id: string) =>
+		new SignJWT({})
+			.setProtectedHeader({ alg: "HS256" })
+			.setIssuer("website_backend")
+			.setAudience("grading-identity")
+			.setSubject(id)
+			.setIssuedAt()
+			.setExpirationTime("200s")
+			.sign(Buffer.from(secret));
+}
 export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 	const key = Buffer.from(secret);
 	if (key.length < 32) throw new Error("JWT secret must be at least 32 bytes");
@@ -122,7 +133,10 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 	const resolve: ResolveSession = async (request) => {
 		const header = request.headers.authorization;
 		if (!header?.startsWith("Bearer ")) throw unauthorized();
-		const claims = await verify(header.slice(7), "access");
+		return access(header.slice(7));
+	};
+	async function access(token: string) {
+		const claims = await verify(token, "access");
 		const {
 			rows: [current],
 		} = await pool.query<Account & { session_id: string }>(
@@ -131,7 +145,7 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 		);
 		if (!current) throw unauthorized();
 		return current;
-	};
+	}
 	app.decorate("resolveSession", resolve);
 
 	app.post<{ Body: Credentials }>(
@@ -214,7 +228,28 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 	app.get(
 		"/v1/auth/me",
 		{ schema: { security, response: { 200: account } } },
-		resolveSession,
+		async (request) => {
+			const header = request.headers.authorization;
+			if (header?.startsWith("Bearer ")) {
+				const verified = await jwtVerify(header.slice(7), key, {
+					issuer,
+					audience: "grading-identity",
+					algorithms: ["HS256"],
+					requiredClaims: ["exp", "sub"],
+				}).catch(() => null);
+				if (verified) {
+					const {
+						rows: [owner],
+					} = await pool.query(
+						"SELECT a.id,a.email,a.role,a.plan FROM accounts a JOIN jobs j ON j.account_id=a.id WHERE j.id=$1 AND j.status='running' AND j.request->>'kind'='evaluation'",
+						[verified.payload.sub],
+					);
+					if (!owner) throw unauthorized();
+					return owner;
+				}
+			}
+			return resolveSession(request);
+		},
 	);
 	app.post(
 		"/v1/auth/logout",
@@ -227,4 +262,5 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 			return reply.code(204).send();
 		},
 	);
+	return access;
 }

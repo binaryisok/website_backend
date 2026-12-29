@@ -9,3 +9,9 @@ const app = buildApp({
 await app.ready();
 await writeFile("openapi.json", `${JSON.stringify(app.swagger(), null, 2)}\n`);
 await app.close();
+import { client, server } from "./tutor/protocol.js";
+for (const [name, value] of Object.entries({ client, server }))
+	await writeFile(
+		`contracts/tutor/${name}.json`,
+		`${JSON.stringify(value, null, 2)}\n`,
+	);

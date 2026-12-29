@@ -1,10 +1,14 @@
 import { jobs } from "./jobs.js";
-import type { Pool } from "pg";
 import { auth } from "./auth.js";
 import Fastify from "fastify";
 import swagger from "@fastify/swagger";
 import { errors } from "./errors.js";
-export function buildApp({ pool, secret }: { pool: Pool; secret: string }) {
+import { gateway, type Options } from "./tutor/transport.js";
+export function buildApp({
+	pool,
+	secret,
+	...options
+}: Omit<Options, "access"> & { secret: string }) {
 	const app = Fastify({
 		requestIdHeader: false,
 		ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
@@ -27,7 +31,8 @@ export function buildApp({ pool, secret }: { pool: Pool; secret: string }) {
 		},
 	});
 	app.register(async (api) => {
-		await auth(api, pool, secret);
+		const access = await auth(api, pool, secret);
+		gateway(api, { pool, access, ...options });
 		await jobs(api, pool);
 		api.get(
 			"/v1/health",

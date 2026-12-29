@@ -1,0 +1,390 @@
+import { gradingIdentity } from "../src/auth.js";
+import assert from "node:assert/strict";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage } from "node:http";
+import { on, once } from "node:events";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { Ajv } from "ajv";
+import { Pool } from "pg";
+import WebSocket, { WebSocketServer } from "ws";
+import { buildApp } from "../src/app.js";
+import { migrate } from "../src/db.js";
+import { client, server, validClient } from "../src/tutor/protocol.js";
+import { processOne } from "../src/workers/jobs.js";
+
+const key = () => randomBytes(32).toString("hex");
+test("published tutor contracts match runtime", () => {
+	for (const [name, value] of Object.entries({ client, server })) {
+		assert.deepEqual(
+			JSON.parse(readFileSync(`contracts/tutor/${name}.json`, "utf8")),
+			JSON.parse(JSON.stringify(value)),
+		);
+	}
+	assert(!validClient({ type: "voice", client_message_id: "a", audio: "!" }));
+	assert(
+		!validClient({
+			type: "text",
+			client_message_id: "a",
+			text: "x",
+			plan: "pro",
+		}),
+	);
+});
+test("M3 gateway and jobs with signed fake services", {
+	timeout: 20000,
+}, async (t) => {
+	const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+	await migrate(pool);
+	const secret = key(),
+		pdfSecret = key(),
+		bearer = key(),
+		renderId = randomUUID();
+	function verify(req: IncomingMessage, body = "") {
+		const h = req.headers;
+		const expected = createHmac(
+			"sha256",
+			req.url?.startsWith("/v1/renders") ? pdfSecret : secret,
+		)
+			.update(
+				[req.method, req.url, h["x-timestamp"], h["x-nonce"], body].join("\n"),
+			)
+			.digest("hex");
+		assert.equal(h["x-signature"], expected);
+	}
+	const upstream = createServer(async (req, res) => {
+		let body = "";
+		for await (const chunk of req) body += chunk;
+		verify(req, body);
+		if (req.url?.startsWith("/v1/renders")) {
+			assert.equal(req.headers.authorization, `Bearer ${bearer}`);
+			if (req.method === "POST") {
+				assert.equal(req.url, "/v1/renders");
+				assert.deepEqual(JSON.parse(body), { html: "<p>x</p>" });
+				assert.ok(req.headers["idempotency-key"]);
+				res
+					.writeHead(202)
+					.end(
+						JSON.stringify({ id: renderId, kind: "render", status: "queued" }),
+					);
+			} else {
+				assert.equal(req.url, `/v1/renders/${renderId}`);
+				res.end(
+					req.headers.accept === "application/pdf"
+						? "%PDF-1.7"
+						: JSON.stringify({
+								id: renderId,
+								kind: "render",
+								status: "succeeded",
+							}),
+				);
+			}
+		} else {
+			const authorization = req.headers.authorization ?? "";
+			assert.equal(
+				(await app.inject({ url: "/v1/auth/me", headers: { authorization } }))
+					.statusCode,
+				200,
+			);
+			assert.equal(
+				(
+					await app.inject({
+						method: "POST",
+						url: "/v1/auth/logout",
+						headers: { authorization },
+					})
+				).statusCode,
+				401,
+			);
+			if (req.method === "POST") {
+				assert.equal(req.url, "/internal/v1/grading");
+				assert.ok(req.headers["idempotency-key"]);
+				const data = JSON.parse(body);
+				if (data.script === "fail") {
+					res.writeHead(503).end();
+					return;
+				}
+				assert.equal(data.script, "1+1=2");
+				res
+					.writeHead(202)
+					.end(
+						JSON.stringify({ id: renderId, kind: "grading", status: "queued" }),
+					);
+			} else {
+				assert.equal(req.url, `/internal/v1/grading/${renderId}`);
+				res.end(
+					JSON.stringify({
+						id: renderId,
+						kind: "grading",
+						status: "succeeded",
+						result: "correct",
+					}),
+				);
+			}
+		}
+	});
+	const fake = new WebSocketServer({
+		server: upstream,
+		path: "/internal/v2/tutor",
+	});
+	let calls = 0;
+	let hold!: (ws: WebSocket) => void;
+	const held = new Promise<WebSocket>((resolve) => {
+		hold = resolve;
+	});
+	fake.on("connection", (ws, req) => {
+		verify(req);
+		let ready = false;
+		ws.on("message", (raw) => {
+			const data = JSON.parse(raw.toString());
+			if (!ready) {
+				assert.equal(data.type, "auth");
+				assert.equal(data.version, 2);
+				assert.ok(data.token);
+				ready = true;
+				ws.send(
+					JSON.stringify({ type: "ready", version: 2, heartbeat_seconds: 20 }),
+				);
+				return;
+			}
+			calls++;
+			if (data.text === "disconnect") return ws.terminate();
+			if (data.text === "hold") return hold(ws);
+			const client_message_id = data.client_message_id;
+			ws.send(
+				JSON.stringify({
+					client_message_id,
+					event_id: 1,
+					...(data.type === "voice"
+						? { type: "audio", data: data.audio }
+						: { type: "delta", data: "reply" }),
+				}),
+			);
+			ws.send(
+				JSON.stringify({
+					client_message_id,
+					event_id: 2,
+					type: "done",
+					data: "",
+				}),
+			);
+		});
+	});
+	upstream.listen(0, "127.0.0.1");
+	await once(upstream, "listening");
+	const addr = upstream.address();
+	assert(addr && typeof addr !== "string");
+	const url = `http://127.0.0.1:${addr.port}`;
+	const jwt = key();
+	const llm = { url, secret, identity: gradingIdentity(jwt) },
+		pdf = { url, secret: pdfSecret, bearer };
+	const app = buildApp({
+		pool,
+		secret: jwt,
+		llm,
+		limits: { free: 3, pro: 5 },
+		authTimeout: 500,
+	});
+	t.after(async () => {
+		await app.close();
+		fake.close();
+		upstream.close();
+		await pool.end();
+	});
+	const base = await app.listen({ port: 0, host: "127.0.0.1" });
+	async function register() {
+		const res = await app.inject({
+			method: "POST",
+			url: "/v1/auth/register",
+			payload: { email: `${randomUUID()}@example.org`, password: key() },
+		});
+		assert.equal(res.statusCode, 201);
+		return res.json().access_token as string;
+	}
+	const token = await register(),
+		other = await register();
+	const auth = {
+		type: "auth",
+		conversation_id: randomUUID(),
+		access_token: token,
+	};
+	const turn = { type: "text", text: "hi", client_message_id: "a" };
+	const validate = new Ajv().compile(server);
+	async function connect() {
+		const ws = new WebSocket(new URL("/v1/tutor", base));
+		const incoming = on(ws, "message");
+		const closed = once(ws, "close");
+		await once(ws, "open");
+		async function next() {
+			const { value } = await incoming.next();
+			const frame = JSON.parse(value[0].toString());
+			assert(validate(frame));
+			return frame as Record<string, unknown>;
+		}
+		function send(value: object) {
+			ws.send(JSON.stringify(value));
+		}
+		return {
+			ws,
+			next,
+			send,
+			closed,
+			async exchange(value: object) {
+				send(value);
+				return next();
+			},
+		};
+	}
+	await t.test(
+		"auth first, timeout, invalid token and malformed JSON",
+		async () => {
+			const idle = await connect();
+			assert.equal((await idle.closed)[0], 4401);
+			for (const value of [turn, { ...auth, access_token: key() }]) {
+				const c = await connect();
+				assert.equal((await c.exchange(value)).code, "UNAUTHORIZED");
+				assert.equal((await c.closed)[0], 4401);
+			}
+			const c = await connect();
+			c.ws.send("{");
+			assert.equal((await c.next()).code, "BAD_REQUEST");
+			assert.equal((await c.closed)[0], 4400);
+		},
+	);
+	await t.test(
+		"ordered replay, ownership, dedupe, disconnect and account quota",
+		async () => {
+			const c = await connect();
+			assert.equal((await c.exchange(auth)).type, "ready");
+			const stranger = await connect();
+			assert.equal(
+				(await stranger.exchange({ ...auth, access_token: other })).code,
+				"UNAUTHORIZED",
+			);
+			c.send(turn);
+			c.send(turn);
+			const first = await c.next();
+			assert.equal(first.event_id, 1);
+			const done = await c.next();
+			assert.equal(done.type, "done");
+			assert.deepEqual(await c.next(), done);
+			assert.equal(calls, 1);
+			assert.equal(
+				(await c.exchange({ ...turn, text: "changed" })).code,
+				"CONFLICT",
+			);
+			const second = await c.exchange({
+				type: "voice",
+				client_message_id: "b",
+				audio: "YWJj",
+			});
+			assert.equal(second.type, "audio");
+			c.ws.close();
+			const r = await connect();
+			await r.exchange({ ...auth, last_event_id: 2 });
+			assert.deepEqual(await r.next(), second);
+			assert.equal((await r.next()).type, "done");
+			assert.equal(
+				(
+					await r.exchange({
+						...turn,
+						text: "disconnect",
+						client_message_id: "c",
+					})
+				).type,
+				"failed",
+			);
+			assert.deepEqual(await r.exchange(turn), done);
+			assert.equal(
+				(await r.exchange({ ...turn, client_message_id: "d" })).code,
+				"QUOTA",
+			);
+			assert.equal(calls, 3);
+			const headers = { authorization: `Bearer ${token}` };
+			const me = await app.inject({ url: "/v1/auth/me", headers });
+			await pool.query("UPDATE accounts SET plan='pro' WHERE id=$1", [
+				me.json().id,
+			]);
+			assert.equal(
+				(await r.exchange({ ...turn, client_message_id: "d" })).type,
+				"delta",
+			);
+			assert.equal((await r.next()).type, "done");
+			r.ws.close();
+		},
+	);
+	await t.test(
+		"idempotent evaluation and PDF submission, results and failure",
+		async () => {
+			for (const [path, payload] of [
+				["/v1/evaluations", { script: "1+1=2" }],
+				["/v1/pdfs", { html: "<p>x</p>" }],
+				["/v1/evaluations", { script: "fail" }],
+			] as const) {
+				const idempotency = randomUUID();
+				function submit(headers: Record<string, string> = {}) {
+					return app.inject({
+						method: "POST",
+						url: path,
+						payload,
+						headers: { authorization: `Bearer ${token}`, ...headers },
+					});
+				}
+				assert.equal((await submit()).statusCode, 400);
+				const headers = { "idempotency-key": idempotency };
+				const a = await submit(headers);
+				assert.equal(a.statusCode, 202);
+				assert.deepEqual((await submit(headers)).json(), a.json());
+				assert(await processOne(pool, { llm, pdf }));
+				assert.equal(await processOne(pool, { llm, pdf }), false);
+				const read = (access: string) =>
+					app.inject({
+						url: `${path}/${a.json().id}`,
+						headers: { authorization: `Bearer ${access}` },
+					});
+				assert.equal((await read(other)).statusCode, 404);
+				const row = (await read(token)).json();
+				if ("script" in payload && payload.script === "fail")
+					assert.equal(row.status, "failed");
+				else
+					assert.deepEqual(
+						row.result,
+						"html" in payload
+							? { pdf_base64: Buffer.from("%PDF-1.7").toString("base64") }
+							: { feedback: "correct" },
+					);
+			}
+		},
+	);
+	await t.test(
+		"drain completes the accepted turn and prevents concurrent duplication",
+		async () => {
+			const c = await connect(),
+				r = await connect();
+			const login = {
+				...auth,
+				access_token: other,
+				conversation_id: randomUUID(),
+			};
+			await c.exchange(login);
+			await r.exchange(login);
+			const message = { ...turn, text: "hold" };
+			c.send(message);
+			const socket = await held;
+			assert.equal((await r.exchange(message)).code, "BUSY");
+			const closing = app.close();
+			assert.equal((await c.next()).type, "drain");
+			socket.send(
+				JSON.stringify({
+					type: "done",
+					event_id: 1,
+					client_message_id: "a",
+					data: "",
+				}),
+			);
+			assert.equal((await c.next()).type, "done");
+			assert.equal((await c.closed)[0], 1012);
+			await closing;
+		},
+	);
+});

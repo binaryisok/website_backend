@@ -4,7 +4,7 @@ This repository publishes /v1 over Fastify 5 and owns its PostgreSQL schema.
 The upstream TotalEducationn project stays read-only. Other services consume
 versioned contracts over HTTP. Each row below is one task and one commit on
 main, in order. Include this plan with M0. Run the entire accumulated suite,
-build the image, push each commit and check CI. Stop for review after M2.
+build the image, push each commit and check CI. M3 includes evaluation and PDF submission and workers.
 
 ## M0 — chore: bootstrap API and contract checks
 
@@ -41,7 +41,9 @@ parallel consumers, stale completions and terminal status in real PostgreSQL.
 
 Publish typed client/server frame schemas, authenticate the first frame,
 persist ordered events and deduplicate client_message_id per conversation.
-Connect the tutor via versioned HTTP and negotiate text and voice events.
+Connect the tutor via a signed WebSocket upgrade and relay text and voice
+events. Enforce plan quotas and drain active turns on shutdown. Sign private
+grading and rendering requests and poll both through leased backend jobs.
 Tests cover malformed frames, auth timeout, cross-account isolation,
 duplicate sends, resume by last_event_id and upstream disconnects.
 

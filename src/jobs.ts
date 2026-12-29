@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { authenticate } from "./auth.js";
 import { fault } from "./errors.js";
-import { enqueue, lookup, type Worksheet } from "./queue.js";
+import { enqueue, lookup, type Work } from "./queue.js";
 
 const id = { type: "string", format: "uuid", minLength: 36, maxLength: 36 };
 const kind = { type: "string", enum: ["worksheet"] };
@@ -22,73 +22,140 @@ const job = {
 const security = [{ bearerAuth: [] }];
 
 export async function jobs(app: FastifyInstance, pool: Pool) {
-	app.post<{ Headers: { "idempotency-key": string }; Body: Worksheet }>(
-		"/v1/jobs",
-		{
-			schema: {
-				security,
-				description:
-					"Create a worksheet job or replay its current status with the same account, key and payload.",
-				headers: {
-					type: "object",
-					required: ["idempotency-key"],
-					properties: {
-						"idempotency-key": {
-							type: "string",
-							pattern: "^[A-Za-z0-9._:-]{1,128}$",
+	const content = { type: "string", pattern: "\\S", maxLength: 32768 };
+	for (const [path, category, body] of [
+		[
+			"/v1/jobs",
+			"worksheet",
+			{
+				type: "object",
+				required: ["kind", "topic", "question_count"],
+				additionalProperties: false,
+				properties: {
+					kind,
+					topic: { type: "string", maxLength: 160, pattern: "\\S" },
+					question_count: { type: "integer", minimum: 1, maximum: 50 },
+				},
+			},
+		],
+		[
+			"/v1/evaluations",
+			"evaluation",
+			{
+				type: "object",
+				additionalProperties: false,
+				required: ["script"],
+				properties: { script: { ...content, maxLength: 8000 } },
+			},
+		],
+		[
+			"/v1/pdfs",
+			"pdf",
+			{
+				type: "object",
+				additionalProperties: false,
+				required: ["html"],
+				properties: { html: content },
+			},
+		],
+	] as const) {
+		const schema = {
+			...job,
+			properties: {
+				...job.properties,
+				kind: { type: "string", enum: [category] },
+			},
+		};
+		app.post<{
+			Headers: { "idempotency-key": string };
+			Body: Record<string, string>;
+		}>(
+			path,
+			{
+				schema: {
+					security,
+					description:
+						"Create a job or replay its current status with the same account, key and payload.",
+					headers: {
+						type: "object",
+						required: ["idempotency-key"],
+						properties: {
+							"idempotency-key": {
+								type: "string",
+								pattern: "^[A-Za-z0-9._:-]{1,128}$",
+							},
 						},
 					},
+					body,
+					response: { 202: schema },
 				},
-				body: {
-					type: "object",
-					required: ["kind", "topic", "question_count"],
-					additionalProperties: false,
-					properties: {
-						kind,
-						topic: { type: "string", maxLength: 160, pattern: "\\S" },
-						question_count: { type: "integer", minimum: 1, maximum: 50 },
-					},
-				},
-				response: { 202: job },
 			},
-		},
-		async (req, reply) => {
-			const account = await authenticate(req);
-			if (
-				/[\uD800-\uDFFF]/u.test(req.body.topic) ||
-				req.body.topic.includes("\0")
-			) {
-				throw fault(400, "BAD_REQUEST", "Invalid topic");
-			}
-			const result = await enqueue(
-				pool,
-				account,
-				req.headers["idempotency-key"],
-				req.body,
-			);
-			if (!result)
-				throw fault(
-					409,
-					"CONFLICT",
-					"Key already used for a different request",
+			async (req, reply) => {
+				const account = await authenticate(req);
+				const payload = (
+					path === "/v1/jobs" ? req.body : { ...req.body, kind: category }
+				) as Work;
+				for (const value of Object.values(payload)) {
+					if (
+						typeof value === "string" &&
+						(/[\uD800-\uDFFF]/u.test(value) || value.includes("\0"))
+					)
+						throw fault(400, "BAD_REQUEST", "Invalid text");
+				}
+				if (
+					payload.kind === "evaluation" &&
+					Buffer.byteLength(payload.script) > 8000
+				)
+					throw fault(400, "BAD_REQUEST", "Script too large");
+				if (payload.kind === "pdf" && Buffer.byteLength(payload.html) > 32768)
+					throw fault(400, "BAD_REQUEST", "Markup too large");
+				const result = await enqueue(
+					pool,
+					account,
+					req.headers["idempotency-key"],
+					payload,
 				);
-			return reply.code(202).send(result);
-		},
-	);
-
-	app.get<{ Params: { id: string } }>(
-		"/v1/jobs/:id",
-		{
-			schema: {
-				security,
-				params: { type: "object", required: ["id"], properties: { id } },
-				response: { 200: job },
+				if (!result)
+					throw fault(
+						409,
+						"CONFLICT",
+						"Key already used for a different request",
+					);
+				return reply.code(202).send(result);
 			},
-		},
-		async (req) => {
-			const result = await lookup(pool, await authenticate(req), req.params.id);
-			if (!result) throw fault(404, "NOT_FOUND", "Job not found");
-			return result;
-		},
-	);
+		);
+		const resultField = category === "pdf" ? "pdf_base64" : "feedback";
+		const response =
+			category === "worksheet"
+				? schema
+				: {
+						...schema,
+						properties: {
+							...schema.properties,
+							result: {
+								type: "object",
+								additionalProperties: false,
+								required: [resultField],
+								properties: { [resultField]: { type: "string" } },
+							},
+						},
+					};
+		app.get<{ Params: { id: string } }>(
+			`${path}/:id`,
+			{
+				schema: {
+					security,
+					params: { type: "object", required: ["id"], properties: { id } },
+					response: { 200: response },
+				},
+			},
+			async (req) => {
+				const row = await lookup(pool, await authenticate(req), req.params.id);
+				if (!row || row.kind !== category)
+					throw fault(404, "NOT_FOUND", "Job not found");
+				const { result, ...status } = row;
+				return result ? row : status;
+			},
+		);
+	}
 }
