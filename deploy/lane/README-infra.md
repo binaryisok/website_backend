@@ -21,4 +21,4 @@ cd compose
 docker compose up --build -d --wait
 ```
 
-See the [backend runbook](../../docs/runbook.md) for sibling checkouts and smoke checks.
+See the [backend runbook](../../docs/RUNBOOK.md) for sibling checkouts and smoke checks.

@@ -295,4 +295,4 @@ These were recorded by each repository on 29 December 2026:
 - pdf_katex: [docs/plan.md](https://github.com/binaryisok/pdf_katex/blob/main/docs/plan.md)
 - 5thbrain-android: [docs/plan.md](https://github.com/binaryisok/5thbrain-android/blob/main/docs/plan.md)
 
-Operations: [runbook.md](runbook.md), [platform smoke](../deploy/platform/README.md).
+Operations: [RUNBOOK.md](RUNBOOK.md), [platform smoke](../deploy/platform/README.md).

@@ -416,7 +416,7 @@ Prometheus, Grafana dashboards and Jaeger. However:
 procedure in the repositories.
 
 **Today.** Two runbooks describe `pg_dump` and restore:
-[runbook.md](runbook.md) for the backend release stack and
+[RUNBOOK.md](RUNBOOK.md) for the backend release stack and
 `deploy/lane/runbooks/backup-restore-drill.md` for the full stack, which
 also mirrors MinIO. The lane drill was run against Compose while it was
 written. Gaps:
@@ -424,7 +424,7 @@ written. Gaps:
 - No schedule runs the backup. `STATUS-infra.md` lists the cron or systemd
   timer as Next.
 - No drill has run on production data (RELEASE.md, "Not verified").
-- The two runbooks restore different scopes. `runbook.md` restores the
+- The two runbooks restore different scopes. `RUNBOOK.md` restores the
   backend's database with `-U postgres -d postgres`. The lane drill restores
   the shared database with the `app` and `orchestration` schemas
   (`deploy/platform/stack/postgres/10-roles-and-schemas.sh` creates `app`

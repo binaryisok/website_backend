@@ -43,7 +43,7 @@ test("release attaches existing runbook and compose assets", () => {
 		.find((s) => s.run?.includes("gh release create"))?.run;
 	assert(command);
 	const assets = command.split("--notes-file ")[1].trim().split(/\s+/);
-	assert(assets.includes("docs/runbook.md"));
+	assert(assets.includes("docs/RUNBOOK.md"));
 	for (const path of assets)
 		if (path !== "image.env") assert(existsSync(path), path);
 });

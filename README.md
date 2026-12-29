@@ -8,7 +8,7 @@ See AGENTS.md for the rules agents follow here, and docs/plan.md for the milesto
 
 ## Local development
 
-Start the [canonical Compose stack and three-service smoke](docs/runbook.md#canonical-local-stack) under `deploy/lane`.
+Start the [canonical Compose stack and three-service smoke](docs/RUNBOOK.md#canonical-local-stack) under `deploy/lane`.
 
 ### Backend-only checks
 

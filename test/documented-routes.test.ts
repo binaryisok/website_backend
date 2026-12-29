@@ -101,7 +101,7 @@ const found = files.flatMap((file) =>
 );
 
 test("every documented /v1 route has an OpenAPI entry", () => {
-	for (const file of ["README.md", "docs/plan.md", "docs/runbook.md"])
+	for (const file of ["README.md", "docs/plan.md", "docs/RUNBOOK.md"])
 		assert(files.includes(file), `${file} is scanned`);
 	assert(found.length > 50, `found ${found.length} route mentions`);
 	const gaps = missing(spec, found).map(

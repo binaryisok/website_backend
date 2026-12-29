@@ -420,7 +420,7 @@ reads `role` from PostgreSQL on every request and returns 403. The read-only
 admin routes use the `UNAUTHORIZED` code for that 403 today. If the ADM-1
 write actions add `FORBIDDEN` to the closed enum, the content routes use it
 too. Like the other `/v1/admin/` routes, they are reached only through the
-internal ingress path in [runbook.md](../runbook.md#admin-read-access) and
+internal ingress path in [RUNBOOK.md](../RUNBOOK.md#admin-read-access) and
 appear in `openapi.json` under the `admin` tag.
 
 | Operation | Route | Notes |

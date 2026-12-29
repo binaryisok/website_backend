@@ -1,6 +1,6 @@
 # Deploy
 
-For local builds follow the [canonical runbook](../../../docs/runbook.md). These steps assume a private host with prebuilt images.
+For local builds follow the [canonical runbook](../../../docs/RUNBOOK.md). These steps assume a private host with prebuilt images.
 All commands run from `compose/` on the target host. `C="docker compose"` below.
 
 ## Preconditions

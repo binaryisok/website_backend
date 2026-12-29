@@ -1,4 +1,4 @@
-2026-12-29 | GHCR v1.0.0 (digest in runbook.md) | fresh Compose PostgreSQL 18
+2026-12-29 | GHCR v1.0.0 (digest in RUNBOOK.md) | fresh Compose PostgreSQL 18
 k6 v2.4.0, Linux loopback, no upstreams. Measures job acceptance/read and socket readiness, not worker completion.
 4 VUs x 10 iterations. HTTP p95 225.93 ms, socket ready p95 14.14 ms.
 docker run --rm --network host -i grafana/k6@sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e run --quiet - <load/public.js
