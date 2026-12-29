@@ -6,6 +6,7 @@
 #   deploy/backup.sh verify  SET               check the set's checksums
 #   deploy/backup.sh restore SET [--db NAME] [--bucket-prefix PREFIX] [--replace]
 #   deploy/backup.sh drill   [--keep]          backup, restore into scratch targets, compare, clean up
+#   deploy/backup.sh ledger  [--db NAME]       print the erasure ledger (BAK-1) for an off-host copy
 #
 # Environment (secrets only through the environment, never as arguments):
 #   PG_CONTAINER   PostgreSQL container name or ID (required)
@@ -27,7 +28,7 @@ BACKUP_DIR=${BACKUP_DIR:-./backups}
 
 log() { printf 'backup.sh: %s\n' "$*" >&2; }
 die() { log "error: $*"; exit 1; }
-usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 valid_db() { [[ $1 =~ ^[a-z_][a-z0-9_]{0,62}$ ]]; }
 valid_bucket() { [[ $1 =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; }
@@ -39,6 +40,28 @@ COUNT_SQL="SELECT format('SELECT %L || E''\\t'' || count(*) FROM %I.%I', scheman
 FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1 \\gexec"
 
 table_counts() { printf '%s\n' "$COUNT_SQL" | psql_at -d "$1" | LC_ALL=C sort; }
+
+# The erasure ledger (migrations/013_erasure_ledger.sql) as "hex hash<TAB>UTC time" lines.
+# Prints the quoted table name, or nothing if the database has none. More than one is an error.
+ledger_table() {
+  local t
+  t=$(printf "SELECT format('%%I.%%I', schemaname, tablename) FROM pg_tables WHERE tablename = 'erasure_ledger'\n" | psql_at -d "$1")
+  (($(grep -c . <<< "$t") <= 1)) || die "database $1 has more than one erasure_ledger table"
+  printf '%s' "$t"
+}
+LEDGER_LINE=$'^[0-9a-f]{64}\t[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$'
+ledger_export() { # ledger_export DB TABLE
+  printf "SELECT encode(account_hash, 'hex') || E'\\t' || to_char(erased_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM %s ORDER BY 1\n" "$2" |
+    psql_at -d "$1"
+}
+ledger_import() { # ledger_import DB TABLE FILE; merges, never removes entries
+  [[ ! -s $3 ]] && return 0
+  grep -Evq "$LEDGER_LINE" "$3" && die "$3 is not an erasure ledger export"
+  { printf 'CREATE TEMP TABLE ledger_in (h text, t timestamptz);\nCOPY ledger_in FROM STDIN;\n'
+    cat "$3"
+    printf '\\.\nINSERT INTO %s SELECT decode(h, %s), t FROM ledger_in ON CONFLICT DO NOTHING;\n' "$2" "'hex'"
+  } | psql_at -1 -d "$1" > /dev/null
+}
 
 db_exists() {
   [[ $(printf "SELECT count(*) FROM pg_database WHERE datname = :'n'\n" | psql_at -d postgres -v n="$1") == 1 ]]
@@ -165,6 +188,20 @@ cmd_restore() {
       done < /backup/buckets.txt' "$prefix" "$replace" || die "refusing to restore buckets"
   fi
 
+  # Erasures recorded in the target since the backup must survive the restore (BAK-1). Keep a copy
+  # next to the sets, then merge it back after the counts are checked.
+  local saved="" table
+  if ((!create)); then
+    table=$(ledger_table "$db")
+    if [[ -n $table ]]; then
+      mkdir -p "$BACKUP_DIR"
+      saved="$(cd "$BACKUP_DIR" && pwd)/erasures-$db-$(date -u +%Y%m%dT%H%M%SZ).tsv"
+      ledger_export "$db" "$table" > "$saved" || die "cannot read the erasure ledger in $db"
+      if [[ -s $saved ]]; then log "restore: saved $(wc -l < "$saved") erasure ledger entries of $db to $saved"
+      else rm -f "$saved"; saved=""; fi
+    fi
+  fi
+
   ((create)) && printf "CREATE DATABASE :\"n\" TEMPLATE template0\n" | psql_at -d postgres -v n="$db"
   local -a clean=()
   ((replace)) && clean=(--clean --if-exists)
@@ -172,6 +209,13 @@ cmd_restore() {
     < "$sdir/postgres.dump" || die "pg_restore into $db failed"
   diff <(table_counts "$db") "$sdir/tables.tsv" >&2 || die "row counts in $db differ from the backup"
   log "restore: database $db matches $(wc -l < "$sdir/tables.tsv") table counts"
+  if [[ -n $saved ]]; then
+    table=$(ledger_table "$db")
+    [[ -n $table ]] || die "the backup has no erasure_ledger; run the migrate step with $saved before starting the API"
+    ledger_import "$db" "$table" "$saved"
+    log "restore: merged the saved erasure ledger into $db"
+  fi
+  log "restore: run the migrate step (src/migrate.ts) before starting the API so it replays erasures"
 
   [[ -s $sdir/buckets.txt ]] || return 0
   mc_sh "$sdir:/backup:ro" '
@@ -198,6 +242,20 @@ cmd_restore() {
   [[ -z $missing ]] || { printf '%s\n' "$missing" >&2; die "restored buckets are missing or differ in the objects above"; }
   ((extra == 0)) || log "restore: $extra objects in the target buckets are not in the backup (left in place)"
   log "restore: $(wc -l < "$sdir/buckets.txt") buckets under prefix '$prefix' match $(wc -l < "$sdir/objects.sha256") object checksums"
+}
+
+cmd_ledger() {
+  local db=$PG_DB table
+  case ${1:-} in
+    --db) db=${2:?}; shift 2 ;;
+    "") ;;
+    *) usage ;;
+  esac
+  (($# == 0)) || usage
+  valid_db "$db" || die "invalid database name: $db"
+  table=$(ledger_table "$db")
+  [[ -n $table ]] || die "database $db has no erasure_ledger table"
+  ledger_export "$db" "$table"
 }
 
 cmd_drill() {
@@ -240,5 +298,6 @@ case $command in
   verify) require_env; cmd_verify "$@" ;;
   restore) require_env; cmd_restore "$@" ;;
   drill) require_env; cmd_drill "$@" ;;
+  ledger) require_env; cmd_ledger "$@" ;;
   *) usage ;;
 esac

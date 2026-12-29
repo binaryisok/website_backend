@@ -4,13 +4,16 @@ import { purgeArtifacts, retentionDays } from "./retention.js";
 import type { Pool } from "pg";
 import { transaction } from "../admission.js";
 import { audit } from "../audit.js";
+import { erasurePepper, eraseAccount, recordErasure } from "../erasure.js";
 
 // One locked account per transaction. All current artifacts (including PDF
 // bytes) live in PostgreSQL, so there are no external object keys to remove.
 // The account.purged audit line is written only after the erasure commits.
+// The erasure_ledger row commits in the same transaction (BAK-1).
 export async function purgeAccount(
 	pool: Pool,
 	requestId: string = randomUUID(),
+	pepper = erasurePepper(),
 ) {
 	const removed = await transaction(pool, async (db) => {
 		const {
@@ -19,24 +22,9 @@ export async function purgeAccount(
  AND deletion_requested_at <= now()-interval '30 days'
  ORDER BY deletion_requested_at LIMIT 1 FOR UPDATE SKIP LOCKED`);
 		if (!account) return null;
-		let count = 0;
-		for (const sql of [
-			"DELETE FROM job_queue WHERE job_id IN (SELECT id FROM jobs WHERE account_id=$1)",
-			"DELETE FROM tutor_events WHERE conversation_id IN (SELECT id FROM tutor_conversations WHERE account_id=$1)",
-			...[
-				"sessions",
-				"analytics_events",
-				"notification_outbox",
-				"jobs",
-				"tutor_usage",
-				"tutor_turns",
-				"tutor_conversations",
-			].map((table) => `DELETE FROM ${table} WHERE account_id=$1`),
-			"DELETE FROM accounts WHERE id=$1",
-		]) {
-			const result = await db.query(sql, [account.id]);
-			count += result.rowCount ?? 0;
-		}
+		const count = await eraseAccount(db, account.id);
+		// Pseudonymous ledger entry so a restore cannot bring the account back.
+		await recordErasure(db, account.id, pepper);
 		// Emitted after erasure; it carries only the deleted account's UUID.
 		await db.query(
 			"INSERT INTO notification_outbox(event,account_id) VALUES('account.deleted',$1)",

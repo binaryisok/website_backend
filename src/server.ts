@@ -4,9 +4,11 @@ import { worker } from "./workers/jobs.js";
 import { notifier, notifyService } from "./workers/notify.js";
 import { buildApp } from "./app.js";
 import { Pool } from "pg";
+import { erasurePepper } from "./erasure.js";
 const { DATABASE_URL, JWT_SECRET } = process.env;
 if (!DATABASE_URL || !JWT_SECRET)
 	throw new Error("DATABASE_URL and JWT_SECRET required");
+erasurePepper(); // fail fast on a malformed ERASURE_PEPPER before purging
 const pool = new Pool({
 	connectionString: DATABASE_URL,
 	connectionTimeoutMillis: 2000,

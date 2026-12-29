@@ -47,6 +47,15 @@ log in again. POST /v1/account/export with those credentials works while
 deletion is pending until purge. The purge worker checks every minute
 and records anonymous row counts. These operations cover the backend database
 only. They do not manage retention in independent services or backups.
+Each purge also writes `sha256(account_id || ERASURE_PEPPER)` to
+`erasure_ledger`, and the migrate step (`node dist/src/migrate.js
+[LEDGER_FILE...]`) erases every listed account after applying migrations, so
+a restored backup cannot bring a purged account back (see
+[docs/backup-restore.md](docs/backup-restore.md#erasure-replay-after-a-restore)).
+Set `ERASURE_PEPPER` (at least 32 characters) for both the migrate job and the
+API, keep it with the other secrets and never change it. Without it the
+ledger stores unpeppered hashes, which the replay still matches after a
+pepper is set.
 
 ## Worksheet jobs
 

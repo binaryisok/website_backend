@@ -194,12 +194,18 @@ function recovery_stack() { docker compose -p study-recovery -f deploy/docker-co
 recovery_stack up -d --wait db
 recovery_stack exec -T db pg_restore -U postgres --exit-on-error --single-transaction -d postgres < "$BACKUP"
 recovery_stack exec -T db psql -U postgres -c 'SELECT count(*) FROM accounts' -c 'SELECT count(*) FROM jobs'
+# Replay erasures from the newest off-host ledger copy (deploy/backup.sh ledger) before the API starts.
+recovery_stack run --rm -v "$LEDGER:/tmp/ledger.tsv:ro" migrate node dist/src/migrate.js /tmp/ledger.tsv
 recovery_stack up -d --wait api
 curl -fsS "http://127.0.0.1:$PORT/v1/health"
 ```
 
+Set LEDGER to the newest erasure ledger export, which must be newer than the
+dump, and set ERASURE_PEPPER to the production value. Without the ledger a
+restore brings back accounts purged after the dump.
 Stop on any error. Compare counts with the snapshot, check migration
-history and verify an existing test account can read its own job.
+history, check the `erasure.replayed` line and verify an existing test
+account can read its own job.
 Before switching the proxy, reconcile pending jobs with downstream systems,
 confirm the recovery point and obtain approval for any missing writes.
 Re-enable configured workers on only the recovered stack. Keep the old

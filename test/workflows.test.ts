@@ -56,8 +56,10 @@ test("Compose API environment matches the backend template", () => {
 	).sort();
 	const stack = parse(readFileSync("deploy/docker-compose.yml", "utf8"));
 	assert.deepEqual(Object.keys(stack.services.api.environment).sort(), names);
+	// The migrate job replays the erasure ledger, so it needs the pepper too.
 	assert.deepEqual(Object.keys(stack.services.migrate.environment), [
 		"DATABASE_URL",
+		"ERASURE_PEPPER",
 	]);
 	assert.equal(
 		stack.services.api.depends_on.migrate.condition,

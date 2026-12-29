@@ -68,6 +68,7 @@ deploy/backup.sh backup          # prints the new set's path
 deploy/backup.sh verify SET      # checksums of every file and object, and the dump's table of contents
 deploy/backup.sh restore SET [--db NAME] [--bucket-prefix PREFIX] [--replace]
 deploy/backup.sh drill [--keep]
+deploy/backup.sh ledger [--db NAME]   # prints the erasure ledger for an off-host copy
 ```
 
 `restore` verifies the set first. It restores into database `NAME`
@@ -80,6 +81,13 @@ a target bucket but not in the set are counted and left in place.
 After restoring, it compares every table's row count with `tables.tsv` and
 reads every restored object back to compare it with `objects.sha256`. Any
 difference fails the restore. Exit codes: 0 success, 1 failure, 2 usage.
+
+With `--replace`, `restore` first copies the target's `erasure_ledger` to
+`BACKUP_DIR/erasures-<db>-<UTC stamp>.tsv` and merges it back after the
+counts are checked, so purges recorded since the backup survive. If the
+restored dump has no `erasure_ledger` table (it predates migration 013), the
+restore fails after the counts with the saved file's path. Run the migrate
+step with that file before starting the API.
 
 A restore into a scratch database does not copy database-level settings
 (`REVOKE CONNECT ... FROM PUBLIC`, per-database grants), because the dump is
@@ -132,15 +140,69 @@ next release.
    read its own job.
 
 Data written after the backup is lost, so tell support the time window.
-Accounts purged after the backup come back with the restore. Re-run
-those erasures before the API serves traffic (BAK-1 in
-[IMPROVEMENTS.md](IMPROVEMENTS.md) is still open).
+Accounts purged after the backup come back with the restore. Step 6 erases
+them again only if the migrate step sees a ledger at least as new as the
+last purge; see the next section.
+
+## Erasure replay after a restore
+
+A dump taken before a purge still holds the purged account and its rows.
+Pending deletions and retention re-apply on their own after a restore,
+because their timestamps come back with the data. Completed purges do not,
+so the backend keeps a ledger of them (BAK-1).
+
+- The purge writes `sha256(account_id || ERASURE_PEPPER)` and the purge
+  time to `erasure_ledger` in the same transaction as the erasure. The table
+  holds no account IDs, emails or content.
+- The migrate step, `node dist/src/migrate.js [LEDGER_FILE...]`, applies
+  migrations, merges the given ledger exports and then erases every account
+  whose hash is in the ledger, with the same deletes as the purge. It logs
+  one `erasure.replayed` line with counts only. It runs before the API in the
+  Dockerfile command and in the `migrate` service of
+  `deploy/docker-compose.yml`, so every start replays the ledger in the
+  database. Running it again is safe, and accounts with no entry are
+  untouched. Any malformed line rejects the whole file before anything
+  changes.
+- `ERASURE_PEPPER` must be the same for the API and the migrate job and must
+  never change. Entries written under another pepper no longer match.
+  Entries written while it was unset are unpeppered and still match.
+
+The ledger in a restored database is only as new as the dump. Keep a newer
+copy off-host:
+
+```bash
+deploy/backup.sh ledger > "/srv/erasure-ledger/$(date -u +%Y%m%dT%H%M%SZ).tsv"
+```
+
+Run it after each purge run, or at least daily, and copy the file off-host
+with the backup sets. Scheduling it is part of BAK-2. Each line is
+`<hex hash><TAB><UTC time>`.
+
+Restore cases:
+
+1. `restore --replace` over a database that still exists keeps that
+   database's ledger (see Commands). Start the stack and the migrate step
+   erases the accounts.
+2. After losing the database, restore as in the previous section, then run
+   the migrate step with the newest off-host ledger copy before step 6. For
+   the backend release stack:
+
+   ```bash
+   study_stack run --rm -v /srv/erasure-ledger/LATEST.tsv:/tmp/ledger.tsv:ro \
+     migrate node dist/src/migrate.js /tmp/ledger.tsv
+   ```
+
+   Check that the `erasure.replayed` line shows `ledger_imported` greater
+   than 0 when the file has entries the dump lacks.
 
 ## Retention
 
 Backup sets hold personal data and are not covered by the 30-day purge. Keep
 no set older than 30 days, as BAK-2 requires, unless the owner approves a
 longer window together with BAK-1. The script does not prune sets.
+Ledger entries must be kept at least as long as the oldest set; nothing
+prunes them yet. The ledger is a pseudonymous record of deleted accounts and
+needs the owner's approval.
 
 ## Drill log
 
