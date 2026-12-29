@@ -85,6 +85,9 @@ Run `umask 077` and `study_stack exec -T db pg_dump -U postgres -Fc postgres > "
 with BACKUP set to an absolute protected path outside the checkout. Encrypt and
 retain off-host. Rehearse restore into an empty isolated database with
 `pg_restore -U postgres --exit-on-error -d postgres < "$BACKUP"`.
+`deploy/backup.sh` does the dump, a checked restore and the drill for this
+stack (PostgreSQL only) and for the platform stack with MinIO; see
+[backup-restore.md](backup-restore.md).
 
 
 ## Admin read access
