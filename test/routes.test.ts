@@ -95,6 +95,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	const bearer = login.access_token;
 	await run("get", "/v1/usage", 401);
 	await run("get", "/v1/usage", 503, { token: bearer });
+	await run("get", "/v1/usage/ledger", 401);
 	const base = "/v1/tutor/sessions";
 	const sessionPath = base + "/{session_id}";
 	matches(

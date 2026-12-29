@@ -2,6 +2,7 @@ import { adminRoutes } from "./admin.js";
 import { analyticsRoutes } from "./analytics.js";
 import { metrics } from "./metrics.js";
 import { usageRoute } from "./usage.js";
+import { usageLedgerRoute } from "./usage-ledger.js";
 import { voiceRoutes } from "./tutor/voice.js";
 import { tutorRoutes } from "./tutor/routes.js";
 import { migrationFiles } from "./db.js";
@@ -111,6 +112,7 @@ export function buildApp({
 		voiceRoutes(api, { pool, ...options });
 		gateway(api, { pool, access, ...options });
 		usageRoute(api, { pool, ...options });
+		usageLedgerRoute(api, pool);
 		analyticsRoutes(api, pool);
 		adminRoutes(api, pool);
 		await jobs(api, pool, options.llm);

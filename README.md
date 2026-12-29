@@ -258,6 +258,29 @@ new free tutor turns and grading submissions. Replays incur no new charge.
 The orchestrator enforces final reservations across concurrent callers.
 A failed usage read returns 503 and blocks new free model work.
 
+#### Usage ledger export
+
+GET `/v1/usage/ledger` (`exportUsageLedger`) downloads the signed-in
+account's usage ledger as a `usage-ledger.csv` attachment with
+`Content-Type: text/csv; charset=utf-8` and `Cache-Control: private, no-store`.
+It takes no parameters and requires the account's bearer token; without one
+it returns the usual 401 JSON error. The file follows RFC 4180 with CRLF line
+endings and always starts with this header row:
+
+```csv
+day,tutor_turns,worksheet_jobs,evaluation_jobs,pdf_jobs,failed_jobs
+```
+
+There is one row per UTC day (`YYYY-MM-DD`) with at least one admitted tutor
+turn or created job, oldest first. An account without usage gets the header
+only. `tutor_turns` counts admitted text and voice tutor turns. The job
+columns count jobs created that day by kind, and `failed_jobs` counts those
+of them that have failed. Every field is a date or a non-negative integer, so
+nothing is quoted. Jobs leave the ledger when retention deletes them
+(`RETENTION_DAYS`). The ledger is built from the backend's own tables only.
+Minute model calls and tokens live in llm_orchestration and are read with
+GET `/v1/usage`.
+
 ### Account analytics events
 
 GET `/v1/analytics/events` returns the signed-in account's product events,

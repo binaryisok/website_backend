@@ -3873,6 +3873,78 @@
         }
       }
     },
+    "/v1/usage/ledger": {
+      "get": {
+        "operationId": "exportUsageLedger",
+        "description": "Signed-in account's usage ledger as a usage-ledger.csv attachment (RFC 4180, CRLF line endings, header row always present). Columns: day, tutor_turns, worksheet_jobs, evaluation_jobs, pdf_jobs, failed_jobs. One row per UTC day with at least one admitted tutor turn or created job, oldest first. tutor_turns are admitted tutor turns. Job counts are jobs created that day by kind, and failed_jobs counts those of them that have failed. Jobs leave the ledger when retention deletes them. Minute model call and token totals are not included; read them from GET /v1/usage.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "usage-ledger.csv attachment",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "attachment; filename=\"usage-ledger.csv\""
+                  ]
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "private, no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "description": "First line: day,tutor_turns,worksheet_jobs,evaluation_jobs,pdf_jobs,failed_jobs"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/analytics/events": {
       "get": {
         "operationId": "listAnalyticsEvents",
