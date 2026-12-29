@@ -1,3 +1,4 @@
+import { accountsPurged } from "../metrics.js";
 import { purgeArtifacts, retentionDays } from "./retention.js";
 import type { Pool } from "pg";
 import { transaction } from "../admission.js";
@@ -5,7 +6,7 @@ import { transaction } from "../admission.js";
 // One locked account per transaction. All current artifacts (including PDF
 // bytes) live in PostgreSQL, so there are no external object keys to remove.
 export async function purgeAccount(pool: Pool) {
-	return transaction(pool, async (db) => {
+	const removed = await transaction(pool, async (db) => {
 		const {
 			rows: [account],
 		} = await db.query(`SELECT id FROM accounts WHERE pending_deletion
@@ -34,6 +35,8 @@ export async function purgeAccount(pool: Pool) {
 		);
 		return true;
 	});
+	if (removed) accountsPurged.inc();
+	return removed;
 }
 
 export function startPurge(pool: Pool) {

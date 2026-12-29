@@ -1,3 +1,4 @@
+import { failures, rejected } from "./metrics.js";
 import { capacity, transaction } from "./admission.js";
 import { fault } from "./errors.js";
 import type { Pool } from "pg";
@@ -45,8 +46,10 @@ export async function enqueue(
 			"SELECT 1 FROM jobs WHERE account_id=$1 AND request->>'kind'=$2 AND status IN ('queued','running') LIMIT $3",
 			[account, request.kind, max],
 		);
-		if (recent.rowCount === max * 10 || active.rowCount === max)
+		if (recent.rowCount === max * 10 || active.rowCount === max) {
+			rejected.inc();
 			throw fault(429, "CONFLICT", "Job limit reached");
+		}
 		const inserted = await db.query<Job>(
 			`WITH created AS (
             INSERT INTO jobs (account_id,idempotency_key,request)
@@ -124,6 +127,7 @@ export async function finish(
         UPDATE jobs SET status=$3,result=$4 FROM completed WHERE jobs.id=completed.job_id`,
 		[claim.id, claim.lease_id, status, output],
 	);
+	if (status === "failed" && result.rowCount === 1) failures.inc();
 	return result.rowCount === 1;
 }
 

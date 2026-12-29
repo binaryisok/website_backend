@@ -1,3 +1,4 @@
+import { artifactsPurged } from "../metrics.js";
 import type { Pool } from "pg";
 import { transaction } from "../admission.js";
 
@@ -9,12 +10,12 @@ export function retentionDays(value = "90") {
 
 // A single transaction commits the deletes and content-free audit together.
 // Daily scheduling survives process restarts and multiple API replicas.
-export function purgeArtifacts(
+export async function purgeArtifacts(
 	pool: Pool,
 	days = retentionDays(process.env.RETENTION_DAYS),
 	daily = false,
 ) {
-	return transaction(pool, async (db) => {
+	const removed = await transaction(pool, async (db) => {
 		await db.query(
 			"SELECT pg_advisory_xact_lock(hashtext('website_backend.retention'))",
 		);
@@ -50,4 +51,7 @@ export function purgeArtifacts(
 		);
 		return counts as Record<string, number>;
 	});
+	if (removed)
+		for (const count of Object.values(removed)) artifactsPurged.inc(count);
+	return removed;
 }

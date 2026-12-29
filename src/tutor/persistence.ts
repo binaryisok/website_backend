@@ -1,3 +1,4 @@
+import { rejected } from "../metrics.js";
 import { hasBudget } from "../usage.js";
 import type { Service } from "../clients/services.js";
 import { createHash } from "node:crypto";
@@ -98,7 +99,10 @@ export async function reserve(
 			return prior.response ? { event: prior.response } : "BUSY";
 		}
 		if (budget === undefined) return "UNAVAILABLE" as const;
-		if (!budget) return "QUOTA" as const;
+		if (!budget) {
+			rejected.inc();
+			return "QUOTA" as const;
+		}
 		const max = await capacity(db, account);
 		const active = await db.query(
 			"SELECT 1 FROM tutor_turns WHERE account_id=$1 AND event_id IS NULL AND started_at>now()-interval '45 seconds' LIMIT $2",
@@ -120,6 +124,7 @@ ON CONFLICT(account_id,day) DO UPDATE SET turns=tutor_usage.turns+1 WHERE tutor_
 				"DELETE FROM tutor_turns WHERE conversation_id=$1 AND client_message_id=$2",
 				[id, key],
 			);
+			rejected.inc();
 			return "QUOTA";
 		}
 		if (v2?.userMessage) {

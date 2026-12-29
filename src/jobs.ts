@@ -1,3 +1,4 @@
+import { rejected } from "./metrics.js";
 import { hasBudget } from "./usage.js";
 import type { Service } from "./clients/services.js";
 import { worksheetSchema } from "./workers/worksheet.js";
@@ -118,8 +119,10 @@ export async function jobs(app: FastifyInstance, pool: Pool, llm?: Service) {
 						`SELECT 1 FROM accounts WHERE id=$1 AND plan='free' AND NOT EXISTS (SELECT 1 FROM jobs WHERE account_id=$1 AND idempotency_key=$2)`,
 						[account, req.headers["idempotency-key"]],
 					);
-					if (check.rowCount && !(await hasBudget(llm, account, req.id)))
+					if (check.rowCount && !(await hasBudget(llm, account, req.id))) {
+						rejected.inc();
 						throw fault(429, "CONFLICT", "Model limit reached");
+					}
 				}
 				const result = await enqueue(
 					pool,

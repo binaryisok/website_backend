@@ -1,3 +1,4 @@
+import { metrics } from "./metrics.js";
 import { usageRoute } from "./usage.js";
 import { voiceRoutes } from "./tutor/voice.js";
 import { tutorRoutes } from "./tutor/routes.js";
@@ -35,6 +36,7 @@ export function buildApp({
 		);
 	});
 	errors(app);
+	metrics(app, pool);
 	const allowed = passwordBudget();
 	app.addHook("onRequest", async (req) => {
 		if (
