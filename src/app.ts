@@ -1,3 +1,4 @@
+import { usageRoute } from "./usage.js";
 import { voiceRoutes } from "./tutor/voice.js";
 import { tutorRoutes } from "./tutor/routes.js";
 import { migrationFiles } from "./db.js";
@@ -75,7 +76,8 @@ export function buildApp({
 		tutorRoutes(api, pool);
 		voiceRoutes(api, { pool, ...options });
 		gateway(api, { pool, access, ...options });
-		await jobs(api, pool);
+		usageRoute(api, { pool, ...options });
+		await jobs(api, pool, options.llm);
 		const files = await migrationFiles();
 		const probe = {
 			schema: {

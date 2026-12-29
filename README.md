@@ -184,3 +184,15 @@ Read the transcript in session messages and use the returned assistant
 `message_id` with GET `/v1/tutor/sessions/{session_id}/messages/{message_id}/audio`
 for a 24 kHz WAV. Both requests require the owner's bearer token. Playback
 also works for v2 socket replies. Retention removes transcript and audio events.
+
+### Account usage
+
+GET `/v1/usage` requires the account's bearer token. A signed GET to
+`/internal/v1/usage` supplies `requests`, `tokens`, `request_limit`,
+`token_limit` and `resets_at` (Unix seconds for the next minute).
+Token counts include outstanding reservations and can decrease when settled.
+The response also includes `tutor_turns` and `tutor_turn_limit` from the
+daily UTC admission policy. The backend checks both minute limits before
+new free tutor turns and grading submissions. Replays incur no new charge.
+The orchestrator enforces final reservations across concurrent callers.
+A failed usage read returns 503 and blocks new free model work.

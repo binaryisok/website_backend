@@ -60,10 +60,27 @@ test("M3 gateway and jobs with signed fake services", {
 			.digest("hex");
 		assert.equal(h["x-signature"], expected);
 	}
+	const meter = {
+		requests: 1,
+		tokens: 7,
+		request_limit: 60,
+		token_limit: 1000,
+		resets_at: Math.ceil(Date.now() / 60000) * 60,
+	};
 	const upstream = createServer(async (req, res) => {
 		let body = "";
 		for await (const chunk of req) body += chunk;
 		verify(req, body);
+		if (req.url === "/internal/v1/usage") {
+			assert.equal(req.method, "GET");
+			assert.equal(req.headers.authorization, undefined);
+			const owner = req.headers["x-user-id"] === decodeJwt(token).sub;
+			if (!owner) assert.equal(req.headers["x-user-id"], decodeJwt(other).sub);
+			res.end(
+				JSON.stringify(owner ? meter : { ...meter, tokens: 0, requests: 0 }),
+			);
+			return;
+		}
 		if (req.url?.startsWith("/v1/renders")) {
 			assert.equal(req.headers.authorization, `Bearer ${bearer}`);
 			if (req.method === "POST") {
@@ -282,6 +299,42 @@ test("M3 gateway and jobs with signed fake services", {
 				(await stranger.exchange({ ...auth, access_token: other })).code,
 				"UNAUTHORIZED",
 			);
+			const usage = async (access: string) =>
+				app.inject({
+					url: "/v1/usage",
+					headers: { authorization: "Bearer " + access },
+				});
+			const snapshot = await usage(token);
+			assert.equal(snapshot.statusCode, 200);
+			assert.match(snapshot.headers["cache-control"] as string, /no-store/);
+			assert.deepEqual(snapshot.json(), {
+				...meter,
+				tutor_turns: 0,
+				tutor_turn_limit: 3,
+			});
+			assert.equal((await usage(other)).json().tokens, 0);
+			meter.tokens = meter.token_limit;
+			assert.equal((await c.exchange(turn)).code, "QUOTA");
+			assert.equal(
+				(
+					await app.inject({
+						method: "POST",
+						url: "/v1/evaluations",
+						headers: {
+							authorization: "Bearer " + token,
+							"idempotency-key": randomUUID(),
+						},
+						payload: { script: "x" },
+					})
+				).statusCode,
+				429,
+			);
+			meter.tokens = 7;
+			meter.requests = meter.request_limit;
+			assert.equal((await c.exchange(turn)).code, "QUOTA");
+			assert.equal((await usage(token)).json().tutor_turns, 0);
+			assert.equal(calls, 0);
+			meter.requests = 1;
 			c.send(turn);
 			c.send(turn);
 			const first = await c.next();
@@ -327,7 +380,10 @@ test("M3 gateway and jobs with signed fake services", {
 				).type,
 				"failed",
 			);
+			meter.requests = meter.request_limit;
 			assert.deepEqual(await r.exchange(turn), done);
+			meter.requests = 1;
+			assert.equal((await usage(token)).json().tutor_turns, 3);
 			assert.equal(
 				(await r.exchange({ ...turn, client_message_id: "d" })).code,
 				"QUOTA",

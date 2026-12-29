@@ -1,3 +1,5 @@
+import { hasBudget } from "./usage.js";
+import type { Service } from "./clients/services.js";
 import { worksheetSchema } from "./workers/worksheet.js";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
@@ -23,7 +25,7 @@ const job = {
 const worksheetType = "application/vnd.study.worksheet+json";
 const security = [{ bearerAuth: [] }];
 
-export async function jobs(app: FastifyInstance, pool: Pool) {
+export async function jobs(app: FastifyInstance, pool: Pool, llm?: Service) {
 	const content = { type: "string", pattern: "\\S", maxLength: 32768 };
 	for (const [path, category, body] of [
 		[
@@ -111,6 +113,14 @@ export async function jobs(app: FastifyInstance, pool: Pool) {
 					throw fault(400, "BAD_REQUEST", "Script too large");
 				if (payload.kind === "pdf" && Buffer.byteLength(payload.html) > 32768)
 					throw fault(400, "BAD_REQUEST", "Markup too large");
+				if (llm && payload.kind === "evaluation") {
+					const check = await pool.query(
+						`SELECT 1 FROM accounts WHERE id=$1 AND plan='free' AND NOT EXISTS (SELECT 1 FROM jobs WHERE account_id=$1 AND idempotency_key=$2)`,
+						[account, req.headers["idempotency-key"]],
+					);
+					if (check.rowCount && !(await hasBudget(llm, account, req.id)))
+						throw fault(429, "CONFLICT", "Model limit reached");
+				}
 				const result = await enqueue(
 					pool,
 					account,

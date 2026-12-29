@@ -1,3 +1,4 @@
+import { dailyLimits } from "../usage.js";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { ask } from "../clients/tutor.js";
@@ -18,7 +19,7 @@ export function session(
 	signal: AbortSignal,
 	request_id: string = randomUUID(),
 ) {
-	const { pool, access, llm, limits = { free: 20, pro: 200 } } = options;
+	const { pool, access, llm, limits = dailyLimits } = options;
 	let token = "",
 		id = "";
 	async function error(
@@ -72,7 +73,11 @@ export function session(
 			account.id,
 			frame,
 			account.plan === "pro" ? limits.pro : limits.free,
+			account.plan === "pro"
+				? undefined
+				: { service: llm, requestId: request_id },
 		);
+		if (result === "UNAVAILABLE") return error("INTERNAL_ERROR");
 		if (typeof result === "object") return send(result.event);
 		if (result !== "OK") return error(result);
 		try {

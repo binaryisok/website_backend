@@ -1,3 +1,5 @@
+import { hasBudget } from "../usage.js";
+import type { Service } from "../clients/services.js";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { Turn, Answer } from "./protocol.js";
@@ -50,15 +52,28 @@ export async function history(
 		)
 	).rows;
 }
-export function reserve(
+export async function reserve(
 	pool: Pool,
 	id: string,
 	account: string,
 	turn: Turn,
 	limit: number,
+	meter: { service: Service; requestId: string } | undefined,
 	v2?: { utterance?: string; userMessage?: object },
 ) {
 	const key = turn.client_message_id;
+	// Keep network I/O out of the account lock. Replays bypass new admission.
+	let budget: boolean | undefined = true;
+	if (meter) {
+		const prior = await pool.query(
+			"SELECT 1 FROM tutor_turns WHERE conversation_id=$1 AND account_id=$2 AND client_message_id=$3",
+			[id, account, key],
+		);
+		if (!prior.rowCount)
+			budget = await hasBudget(meter.service, account, meter.requestId).catch(
+				() => undefined,
+			);
+	}
 	const fingerprint = createHash("sha256")
 		.update(
 			JSON.stringify([
@@ -82,6 +97,8 @@ export function reserve(
 			if (v2) return { event: prior.response };
 			return prior.response ? { event: prior.response } : "BUSY";
 		}
+		if (budget === undefined) return "UNAVAILABLE" as const;
+		if (!budget) return "QUOTA" as const;
 		const max = await capacity(db, account);
 		const active = await db.query(
 			"SELECT 1 FROM tutor_turns WHERE account_id=$1 AND event_id IS NULL AND started_at>now()-interval '45 seconds' LIMIT $2",

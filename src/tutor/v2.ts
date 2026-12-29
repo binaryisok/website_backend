@@ -1,3 +1,4 @@
+import { dailyLimits } from "../usage.js";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import type { FastifyInstance } from "fastify";
@@ -13,7 +14,7 @@ export const protocol = "jee-tutor.v2";
 export const path = "/v1/tutor/ws";
 export const maxFrame = 262144;
 export function frontend(app: FastifyInstance, options: Options) {
-	const { pool, access, llm, limits = { free: 20, pro: 200 } } = options;
+	const { pool, access, llm, limits = dailyLimits } = options;
 	const wss = new WebSocketServer({
 		noServer: true,
 		maxPayload: maxFrame,
@@ -272,6 +273,9 @@ export function frontend(app: FastifyInstance, options: Options) {
 					account.id,
 					turn,
 					account.plan === "pro" ? limits.pro : limits.free,
+					account.plan === "pro"
+						? undefined
+						: { service: llm, requestId: request_id },
 					{
 						utterance,
 						userMessage:
@@ -287,6 +291,8 @@ export function frontend(app: FastifyInstance, options: Options) {
 								: undefined,
 					},
 				);
+				if (result === "UNAVAILABLE")
+					return error("upstream_unavailable", undefined, undefined, key);
 				if (typeof result === "object") return ack("duplicate");
 				if (result !== "OK")
 					return error(

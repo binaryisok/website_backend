@@ -1,3 +1,4 @@
+import { dailyLimits } from "../usage.js";
 import type { FastifyInstance } from "fastify";
 import { Type as T, type Static } from "@sinclair/typebox";
 import { authenticate } from "../auth.js";
@@ -75,7 +76,8 @@ export function voiceRoutes(
 				id,
 				account,
 				turn,
-				limits?.pro ?? 200,
+				limits?.pro ?? dailyLimits.pro,
+				undefined,
 				{ utterance: key },
 			);
 			if (result === "OK")
