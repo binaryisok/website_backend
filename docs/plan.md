@@ -15,7 +15,7 @@ build the image, push each commit and check CI. M3 includes evaluation and PDF s
 | Fresh database | Complete | test/fresh.test.ts migrates template0, registers with attestation, logs in and authenticates a profile request. |
 | Sign-in failures | Complete | test/auth.test.ts checks identical 401 UNAUTHORIZED responses and sanitized request ID logs. |
 | Tutor text and voice | Implemented for PCM | test/tutor-v2.test.ts checks signed orchestration with a simulated peer, PostgreSQL history, replay, disconnects, idempotency and isolation. |
-| Retention and deletion | Complete for backend storage | test/retention.test.ts and test/routes.test.ts check daily deletion, repeat runs, preservation, undo, the 30-day cutoff and dependent rows. |
+| Retention and deletion | Complete for backend storage | test/retention.test.ts and test/routes.test.ts check 91-day versus 89-day transcript, TTS and PDF visibility in downloads, daily execution, 30-day erasure, undo and direct foreign key cascades. |
 | Published contract | Updated | openapi.json includes both socket frame unions for jee-tutor.v2. Route and socket tests validate the published schemas. |
 
 The milestone sections below describe the wider roadmap. The current release

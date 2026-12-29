@@ -104,3 +104,140 @@ test("daily retention deletes expired job data, queue rows, transcripts and audi
 	);
 	await pool.query("DELETE FROM accounts WHERE id=$1", [id]);
 });
+
+import { buildApp } from "../src/app.js";
+import { enqueue, claim, finish } from "../src/queue.js";
+
+test("90-day cleanup removes stored transcript, TTS and rendered PDF from downloads and status, preserving recent data", async (t) => {
+	const schema = "expiry_" + randomBytes(8).toString("hex");
+	const pool = new Pool({
+		connectionString: process.env.DATABASE_URL,
+		options: "-c search_path=" + schema,
+	});
+	const app = buildApp({ pool, secret: randomBytes(32).toString("hex") });
+	t.after(async () => {
+		await app.close();
+		try {
+			await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+		} finally {
+			await pool.end();
+		}
+	});
+	await pool.query(`CREATE SCHEMA ${schema}`);
+	await migrate(pool);
+	const payload = {
+		email: randomUUID() + "@example.org",
+		password: randomUUID(),
+	};
+	const registration = await app.inject({
+		method: "POST",
+		url: "/v1/auth/register",
+		payload: { ...payload, age_attested: true, client_surface: "web" },
+	});
+	assert.equal(registration.statusCode, 201);
+	const login = await app.inject({
+		method: "POST",
+		url: "/v1/auth/login",
+		payload,
+	});
+	const headers = { authorization: "Bearer " + login.json().access_token };
+	const get = (url: string) => app.inject({ method: "GET", url, headers });
+	const owner = (await get("/v1/auth/me")).json().id;
+	const conversation = randomUUID();
+	await pool.query(
+		"INSERT INTO tutor_conversations(id,account_id,last_event_id,protocol) VALUES($1,$2,4,2)",
+		[conversation, owner],
+	);
+	async function artifacts(days: number, offset: number) {
+		const html = "<p>" + randomUUID() + "</p>";
+		const pdf_base64 = Buffer.from("%PDF-1.7\n" + randomUUID()).toString(
+			"base64",
+		);
+		const audio_b64 = randomBytes(32).toString("base64");
+		const text = randomUUID();
+		const job = await enqueue(pool, owner, randomUUID(), { kind: "pdf", html });
+		assert.ok(job);
+		const lease = await claim(pool);
+		assert.ok(lease);
+		assert.equal(lease.id, job.id);
+		assert.ok(await finish(pool, lease, "succeeded", { pdf_base64 }));
+		await pool.query(
+			"UPDATE jobs SET created_at=now()-make_interval(days=>$2) WHERE id=$1",
+			[job.id, days],
+		);
+		for (const [index, response] of [
+			{ type: "transcript", text, utterance_id: randomUUID(), final: true },
+			{
+				type: "audio_chunk",
+				audio_b64,
+				codec: "pcm16_24k",
+				message_id: randomUUID(),
+				seq: 0,
+				final: true,
+			},
+		].entries()) {
+			await pool.query(
+				"INSERT INTO tutor_events VALUES($1,$2,$3,now()-make_interval(days=>$4))",
+				[conversation, offset + index, response, days],
+			);
+		}
+		return { id: job.id, html, pdf_base64, text, audio_b64 };
+	}
+	const old = await artifacts(91, 1);
+	const recent = await artifacts(89, 3);
+	const download = async () => {
+		const response = await get("/v1/account/export");
+		assert.equal(response.statusCode, 200);
+		return response.json();
+	};
+	const before = await download();
+	assert.equal(before.render_references.length, 2);
+	for (const value of Object.values(old))
+		assert.ok(JSON.stringify(before).includes(value));
+	assert.deepEqual(await purgeArtifacts(pool, retentionDays()), {
+		pdf: 1,
+		transcript: 1,
+		audio_chunk: 1,
+	});
+	const after = await download();
+	assert.deepEqual(
+		after.render_references.map((r: { job_id: string }) => r.job_id),
+		[recent.id],
+	);
+	for (const value of Object.values(old))
+		assert.ok(!JSON.stringify(after).includes(value));
+	for (const value of Object.values(recent))
+		assert.ok(JSON.stringify(after).includes(value));
+	assert.equal((await get("/v1/pdfs/" + old.id)).statusCode, 404);
+	assert.equal(
+		(await get("/v1/pdfs/" + recent.id)).json().result.pdf_base64,
+		recent.pdf_base64,
+	);
+	// Exercise database cascades independently of the worker's explicit audit counts.
+	await enqueue(pool, owner, randomUUID(), {
+		kind: "worksheet",
+		topic: "Optics",
+		question_count: 1,
+	});
+	await pool.query("INSERT INTO tutor_usage VALUES($1,current_date,1)", [
+		owner,
+	]);
+	await pool.query(
+		"INSERT INTO tutor_turns(conversation_id,client_message_id,fingerprint,account_id) VALUES($1,$2,$3,$4)",
+		[conversation, randomUUID(), randomUUID(), owner],
+	);
+	const tables = [
+		"sessions",
+		"jobs",
+		"job_queue",
+		"tutor_usage",
+		"tutor_conversations",
+		"tutor_events",
+		"tutor_turns",
+	];
+	for (const table of tables)
+		assert.ok((await pool.query(`SELECT FROM ${table}`)).rowCount, table);
+	await pool.query("DELETE FROM accounts WHERE id=$1", [owner]);
+	for (const table of tables)
+		assert.equal((await pool.query(`SELECT FROM ${table}`)).rowCount, 0, table);
+});

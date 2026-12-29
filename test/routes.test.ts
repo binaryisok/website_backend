@@ -217,6 +217,8 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	const pending = await run("post", "/v1/account/export", 200, { body: owner });
 	assert.equal(pending.account.pending_deletion, true);
 	assert.equal(pending.sessions.length, 0);
+	assert.deepEqual(pending.events, data.events);
+	assert.deepEqual(pending.render_references, data.render_references);
 	await run("post", "/v1/account/restore", 204, { body: owner });
 	const restoredState = await pool.query(
 		"SELECT pending_deletion,deletion_requested_at FROM accounts WHERE id=$1",
@@ -231,6 +233,9 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		token: restored.access_token,
 	});
 	assert.equal(retained.jobs.length, 3);
+	assert.deepEqual(retained.events, data.events);
+	assert.deepEqual(retained.render_references, data.render_references);
+	await run("get", "/v1/auth/me", 401, { token });
 	assert.equal(retained.conversations[0].id, conversation);
 	await run("delete", "/v1/account", 204, { token: restored.access_token });
 	await pool.query(
@@ -240,6 +245,8 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	await run("post", "/v1/account/restore", 409, { body: owner });
 	await run("post", "/v1/account/export", 200, { body: owner });
 	assert.equal(await purgeAccount(pool), true);
+	await run("post", "/v1/account/export", 401, { body: owner });
+	await run("post", "/v1/auth/login", 401, { body: owner });
 	assert.equal(await purgeAccount(pool), false);
 	for (const table of [
 		"sessions",
