@@ -55,7 +55,12 @@ export function buildApp({
 					bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
 				},
 			},
-			info: { title: "Study API", version: "1.0.0" },
+			info: {
+				title: "Study API",
+				version: "1.0.0",
+				description:
+					"Send an optional lowercase UUID in X-Request-Id. Responses echo valid IDs or supply a generated UUID. Job artifacts, transcripts and tutor audio expire after the configured retention period (90 days by default). Chat text stays until deletion.",
+			},
 		},
 		refResolver: {
 			buildLocalReference(json, _base, _fragment, i) {

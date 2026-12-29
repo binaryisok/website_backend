@@ -113,7 +113,12 @@ export function accounts(
 		"/v1/account/restore",
 		{
 			preHandler: limit,
-			schema: { body: credentials, response: { 204: { type: "null" } } },
+			schema: {
+				description:
+					"Restore with credentials before the 30-day deadline. Sign in again after restoration.",
+				body: credentials,
+				response: { 204: { type: "null" }, 409: { $ref: "ApiError#" } },
+			},
 		},
 		async (request: PasswordRequest, reply) => {
 			const user = await checkPassword(request);
@@ -128,7 +133,14 @@ export function accounts(
 	);
 	app.delete(
 		"/v1/account",
-		{ schema: { security, response: { 204: { type: "null" } } } },
+		{
+			schema: {
+				description:
+					"Revoke all sessions and schedule permanent account deletion after 30 days.",
+				security,
+				response: { 204: { type: "null" } },
+			},
+		},
 		async (request, reply) => {
 			const id = await authenticate(request);
 			await transaction(pool, async (db) => {

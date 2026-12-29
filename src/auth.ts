@@ -236,7 +236,14 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 			preHandler: limit,
 			schema: {
 				body: credentials,
-				response: { 200: tokens, 401: { $ref: "ApiError#" } },
+				description:
+					"Returns an access and refresh token pair. Unknown email and incorrect password both return 401 UNAUTHORIZED. Pending deletion returns 403 after password verification. Attempt limits return 429.",
+				response: {
+					200: tokens,
+					401: { $ref: "ApiError#" },
+					403: { $ref: "ApiError#" },
+					429: { $ref: "ApiError#" },
+				},
 			},
 		},
 		async (request) => {

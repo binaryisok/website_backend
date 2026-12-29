@@ -6,6 +6,23 @@ versioned contracts over HTTP. Each row below is one task and one commit on
 main, in order. Include this plan with M0. Run the entire accumulated suite,
 build the image, push each commit and check CI. M3 includes evaluation and PDF submission and workers.
 
+## Delivery status, December 29
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Fresh database | Complete | test/fresh.test.ts migrates template0, registers with attestation, logs in and authenticates a profile request. |
+| Sign-in failures | Complete | test/auth.test.ts checks identical 401 UNAUTHORIZED responses and sanitized request ID logs. |
+| Tutor text and voice | Implemented for PCM | test/tutor-v2.test.ts checks signed orchestration with a simulated peer, PostgreSQL history, replay, disconnects, idempotency and isolation. |
+| Retention and deletion | Complete for backend storage | test/retention.test.ts and test/routes.test.ts check daily deletion, repeat runs, preservation, undo, the 30-day cutoff and dependent rows. |
+| Published contract | Updated | openapi.json includes both socket frame unions for jee-tutor.v2. Route and socket tests validate the published schemas. |
+
+The milestone sections below describe the wider roadmap. The current release
+supports the original /v1/tutor and the frontend /v1/tutor/ws. The latter uses
+backend JWTs and PCM audio. The [README](../README.md#frontend-tutor-websocket)
+lists the supported draft subset and configuration. Speech uses the signed
+orchestration channel. The repository defines PDF rendering separately.
+Live speech provider verification remains a deployment check.
+
 ## M0 — chore: bootstrap API and contract checks
 
 Ship Node 22 TypeScript, lint, formatting, strict checks, reproducible npm
@@ -80,12 +97,3 @@ change and version incompatible changes. Limit pool and worker concurrency,
 monitor lease expiry and pass stable job IDs downstream for at-least-once
 delivery. Bound socket backlogs and test reconnects. Benchmark vector indexes
 on representative papers before launch. Keep modules below about 600 lines.
-
-## December 29 delivery
-
-1. Verified empty PostgreSQL template0 migration, attested registration (201),
-   login (200) and authenticated profile lookup in test/fresh.test.ts.
-2. Added identical 401 UNAUTHORIZED checks and sanitized request ID logs for invalid credentials.
-3. Implemented jee-tutor.v2 discovery, session history, text, PCM voice and replay alongside the original gateway. Signed orchestration handles STT and TTS. The PDF contract only defines rendering.
-4. Added configurable daily artifact deletion and count audits, plus database checks for day 29 restore, day 30 erasure and all dependent rows.
-5. Check published OpenAPI and document deployed behavior.

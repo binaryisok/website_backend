@@ -51,7 +51,59 @@ in the backend database. Workers call claim and finish in src/queue.ts.
 An expired lease permits redelivery. No generation worker ships in M2,
 so submitted jobs remain queued until a consumer runs.
 
-## Tutor WebSocket
+## Data retention
+
+The worker checks every minute and runs artifact deletion once per 24 hours.
+`RETENTION_DAYS` defaults to 90. It deletes expired jobs including inputs,
+results and queued work, plus tutor transcripts and output audio. Text chat
+survives until session or account deletion. The content-free `retention_audit`
+table stores counts by type. Account erasure uses its own 30-day deadline.
+
+## Frontend tutor WebSocket
+
+Use the login access token as a bearer token on `GET /v1/tutor/connection`.
+Open the returned URL with subprotocol `jee-tutor.v2`. Behind a reverse proxy,
+set `TUTOR_PUBLIC_URL` to the external HTTPS origin. Set `TUTOR_ORIGINS` to
+a comma-separated list of exact browser origins. By default only HTTPS
+origins matching the Host header and clients without Origin are accepted.
+
+Send the first JSON frame within five seconds. Replace the placeholder
+locally and keep the token out of the URL.
+
+```json
+{"type":"auth","token":"<access_token>","protocol_version":2,"client":{"platform":"web","app_version":"1"}}
+```
+
+Save the session_id from auth_ok. On reconnect include it and the highest
+processed last_event_id in auth. Resume replays up to 2,000 event positions,
+skipping audio chunks. A larger gap or future cursor yields resume_unavailable.
+Backfill via `GET /v1/tutor/sessions/{session_id}/messages?after_event_id=0`.
+Use the returned next_cursor as cursor for subsequent pages. Session creation
+and listing use POST and GET on `/v1/tutor/sessions`. GET and DELETE on
+`/v1/tutor/sessions/{session_id}` read or erase one owned session.
+
+Send text with a unique UUID client_message_id, up to 6,000 characters.
+For pro voice, send voice_mode with enabled true, then audio_utterance
+frames with one client_message_id and utterance_id per utterance. Number
+seq from zero, use codec pcm16_16k and base64 audio_b64. Each chunk holds
+up to 64 KiB of mono signed little-endian PCM. Set final on the last chunk.
+The total limit is 60 seconds. Resend all chunks after an unacknowledged
+disconnect. Only the complete turn is acknowledged. Reusing an accepted ID
+with changed input fails. Reply to ping with pong and the same nonce.
+
+The signed orchestration socket at `/internal/v2/tutor` receives the assembled
+voice turn. Its transcript, text and 24 kHz PCM output become transcript,
+message_delta and audio_chunk events. Input audio stays in memory. Speech
+output depends on orchestration. The PDF service handles render jobs only.
+An accepted turn can finish after disconnect. Reconnect to the same API
+process for in-flight catch-up. Completed history is available across restarts.
+
+See TutorClientFrame and TutorServerFrame in openapi.json for the implemented
+subset of contracts/protocol.md. The gateway serializes turns. Voice selection,
+barge-in, uploaded media, Opus, assessment frames and SSE are outside this subset.
+The available daily turn limits apply to both text and voice.
+
+## Original tutor WebSocket
 
 Run `npm run openapi` to regenerate OpenAPI and the client and server JSON
 schemas in [contracts/tutor](contracts/tutor). Upgrade GET /v1/tutor and

@@ -50,6 +50,11 @@ test("v2 frontend voice and text over signed orchestration, transcript history a
 	const check = schemas.getSchema(
 		"draft#/components/schemas/TutorServerFrame",
 	)!;
+	schemas.addSchema(JSON.parse(readFileSync("openapi.json", "utf8")), "v1");
+	const released = schemas.getSchema(
+		"v1#/components/schemas/TutorServerFrame",
+	)!;
+	const client = schemas.getSchema("v1#/components/schemas/TutorClientFrame")!;
 	const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 	await migrate(pool);
 	const service = new WebSocketServer({
@@ -141,11 +146,13 @@ test("v2 frontend voice and text over signed orchestration, transcript history a
 		const incoming = on(ws, "message");
 		await once(ws, "open");
 		function send(frame: object) {
+			assert(client(frame), schemas.errorsText(client.errors));
 			ws.send(JSON.stringify(frame));
 		}
 		async function next(type: string) {
 			const frame = JSON.parse((await incoming.next()).value[0].toString());
 			assert.equal(frame.type, type, JSON.stringify(frame));
+			assert(released(frame), schemas.errorsText(released.errors));
 			assert(check(frame), schemas.errorsText(check.errors));
 			return frame as Record<string, any>;
 		}

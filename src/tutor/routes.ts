@@ -1,3 +1,5 @@
+import { input } from "./v2-input.js";
+import { output, tutorMessage as message } from "./v2-output.js";
 import { Type as T, type Static } from "@sinclair/typebox";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
@@ -26,23 +28,6 @@ const create = T.Object(
 	{ additionalProperties: false },
 );
 const params = T.Object({ session_id: uuid });
-const message = T.Object({
-	id: uuid,
-	session_id: uuid,
-	role: T.Union([T.Literal("user"), T.Literal("assistant")]),
-	client_message_id: T.Optional(uuid),
-	in_reply_to: T.Optional(uuid),
-	parts: T.Array(
-		T.Object({
-			type: T.Union([T.Literal("text"), T.Literal("audio")]),
-			text: T.Optional(T.String()),
-			transcript: T.Optional(T.String()),
-		}),
-	),
-	event_id: counter,
-	created_at: time,
-	status: T.Optional(T.Union([T.Literal("complete"), T.Literal("failed")])),
-});
 const page = T.Object({
 	has_more: T.Boolean(),
 	next_cursor: T.Optional(T.String()),
@@ -65,12 +50,14 @@ const sessions = "/v1/tutor/sessions";
 const detail = sessions + "/:session_id";
 const missing = () => fault(404, "NOT_FOUND", "Session not found");
 export function tutorRoutes(app: FastifyInstance, pool: Pool) {
+	app.addSchema({ $id: "TutorClientFrame", ...input });
+	app.addSchema({ $id: "TutorServerFrame", ...output });
 	app.get(
 		path,
 		{
 			schema: {
 				description:
-					"WebSocket upgrade with jee-tutor.v2. Authenticate first. Supports text, voice_mode, audio_utterance (PCM16), ping and pong.",
+					"Require Sec-WebSocket-Protocol jee-tutor.v2. Send TutorClientFrame auth first with the login access token. Receive TutorServerFrame events. Pro audio uses base64 PCM16 mono at 16 kHz in and 24 kHz out. Resume with session_id and last_event_id. Completed audio is omitted from replay.",
 				response: {
 					101: { type: "null", description: "Switching Protocols" },
 					426: { $ref: "ApiError#" },
