@@ -82,3 +82,28 @@ test("backlog items named in the design exist", () => {
 		assert.ok(backlog.includes(`### ${id}: `), `${id} is not in the backlog`);
 	}
 });
+
+test("provider fees cite pricing pages and the worked costs add up", () => {
+	const choice = section("Provider choice");
+	for (const page of [
+		"https://razorpay.com/pricing/",
+		"https://www.cashfree.com/payment-gateway-charges/",
+		"https://stripe.com/in/pricing",
+	]) {
+		assert.ok(choice.includes(`](${page})`), `${page} is not cited`);
+	}
+	const fees = choice.slice(choice.indexOf("### Fees"));
+	const cost = (percent: number, fixed = 0) =>
+		(((499 * percent) / 100 + fixed) * 1.18).toFixed(2);
+	for (const expected of [
+		cost(2),
+		cost(1.95),
+		cost(2 + 0.9),
+		cost(1.95, 7.5),
+		cost(2 + 0.7),
+		cost(1.95, 5),
+		cost(0, 7.5),
+	]) {
+		assert.ok(fees.includes(`₹${expected}`), `₹${expected} is missing`);
+	}
+});

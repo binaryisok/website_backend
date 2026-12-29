@@ -66,12 +66,36 @@ Out of scope for this design:
 | Idempotent refunds | `X-Refund-Idempotency` header ([docs](https://razorpay.com/docs/api/refunds/normal-refunds-idempotent)) | Not checked | Not evaluated |
 | Settlement report API | `GET /v1/settlements/recon/combined` ([docs](https://razorpay.com/docs/api/settlements/fetch-recon)) | Not checked | Not evaluated |
 | Onboarding | Self-serve | Self-serve | Invite-only in India ([Stripe](https://support.stripe.com/questions/stripe-accounts-are-invite-only-in-india)) |
+| One-time payment fee | 2% on UPI, Indian cards, netbanking and wallets; 2.15% on corporate cards ([pricing](https://razorpay.com/pricing/)) | 1.95% standard platform fee ([charges](https://www.cashfree.com/payment-gateway-charges/)) | 2% on Indian cards ([pricing](https://stripe.com/in/pricing)) |
+| Recurring fee on top | Cards 0.9%. UPI Autopay, NACH and e-mandate on request | Per presentation: card ₹7.50, NACH ₹7.50, UPI ₹5 below ₹1,000 and ₹15 from ₹1,000. Mandate creation ₹7.50 | Subscriptions 0.7% |
+| Setup, annual and refund fees | None | No setup fee | No setup fee, no refund fee on cards |
 
 Razorpay is the default because every capability this design needs is
 documented on one provider: subscription states and webhooks, idempotent
 refunds, refund and dispute webhooks, and a settlement report per day.
 Cashfree is the fallback if Razorpay's commercial terms or onboarding fail.
 Stripe is excluded because new Indian businesses cannot sign up.
+
+### Fees
+
+Every fee above is charged on the gross amount and attracts 18% GST, and
+UPI's zero MDR does not remove the providers' platform fee. Cost per ₹499
+charge, assuming GST applies to every listed fee:
+
+| Charge | Razorpay | Cashfree | Stripe |
+| --- | --- | --- | --- |
+| Prepaid term or one-time UPI payment | ₹11.78 (2.36%) | ₹11.48 (2.30%) | Not listed |
+| Card renewal | ₹17.08 (3.42%) | ₹20.33 (4.07%) | ₹15.90 (3.19%) |
+| UPI Autopay renewal | ₹11.78 plus the quoted fee | ₹17.38 (3.48%), plus ₹8.85 once per mandate | Not listed |
+
+Razorpay offers custom rates above ₹5 lakh a month. Cashfree waives the
+platform fee on the first ₹20 lakh for merchants signing up from 21 July 2026
+to 31 March 2027, but the offer excludes e-mandate subscriptions and still
+charges GST on 1.95%, so it does not decide the choice. Before step 2 of the [delivery plan](#delivery-plan)
+the owner gets Razorpay's UPI Autopay rate in writing. Razorpay stays the
+default unless that rate makes a ₹499 UPI renewal cost more than ₹17.38 and
+Cashfree's refund idempotency and settlement report check out. Whether GST
+on fees is claimable as input tax credit is for the accountant.
 
 The adapter boundary lives in `src/billing/providers/`. Each provider
 implements: verify a webhook, parse an event to `{event_id, type,
@@ -526,7 +550,7 @@ check, like live speech verification today.
 
 | Decision | Default in this design |
 | --- | --- |
-| Provider | Razorpay, Cashfree as fallback |
+| Provider | Razorpay, Cashfree as fallback, subject to the UPI Autopay quote under [Fees](#fees) |
 | Prices and terms | Monthly recurring and one prepaid term, each at most ₹15,000 |
 | GST registration, SAC and rate | Registered supplier, SAC 999293, 18%, confirmed by the accountant |
 | Supplier state and address | Required configuration, no default |
@@ -557,6 +581,9 @@ Checked on 29 December 2026. Source text is paraphrased.
 - Razorpay, [Idempotent normal refunds](https://razorpay.com/docs/api/refunds/normal-refunds-idempotent)
 - Razorpay, [Dispute webhooks](https://razorpay.com/docs/payments/disputes/subscribe-to-webhooks)
 - Razorpay, [Settlement recon](https://razorpay.com/docs/api/settlements/fetch-recon)
+- Razorpay, [Pricing for India](https://razorpay.com/pricing/) (platform, subscription and enterprise rates)
+- Cashfree, [Payment gateway charges](https://www.cashfree.com/payment-gateway-charges/) (platform fee, mandate fees and new-merchant offer terms)
+- Stripe, [Pricing for India](https://stripe.com/in/pricing)
 - Cashfree, [Subscriptions overview](https://www.cashfree.com/docs/payments/subscription/introduction)
 - Cashfree, [Webhook payloads and signatures](https://www.cashfree.com/docs/api-reference/webhooks/payloads-and-signatures)
 - Stripe, [Stripe accounts are invite-only in India](https://support.stripe.com/questions/stripe-accounts-are-invite-only-in-india)
