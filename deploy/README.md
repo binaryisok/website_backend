@@ -52,3 +52,8 @@ PostgreSQL writes, job replay and socket readiness, sends SIGTERM and
 removes only its own database. Use the same digest for deployment.
 After cutover check health and confirm login and tutor readiness using a
 designated test account. Check configured upstream services separately.
+
+If a legacy image.env references candidate@sha256, push a repair-vX.Y.Z
+tag from green main for the affected vX.Y.Z. CI pulls from GHCR on a fresh
+runner, tests the registry digest and replaces the asset only if the hash
+is unchanged. This leaves the image and original version tag intact.

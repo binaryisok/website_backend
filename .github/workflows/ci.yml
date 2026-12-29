@@ -15,6 +15,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: bash deploy/test-registry.sh
       - run: docker build -t study-api .
       - name: Gate breaking changes
         env:
@@ -54,10 +55,33 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker tag candidate "$image"
           docker push "$image"
-          docker pull "$image"
-          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$image")
-          test "$(docker inspect --format '{{.Id}}' "$digest")" = "$(docker inspect --format '{{.Id}}' candidate)"
-          bash deploy/test-image.sh "$digest"
-          printf 'API_IMAGE=%s\n' "$digest" > image.env
+          bash deploy/verify-registry.sh "$GITHUB_REF_NAME" candidate
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
             --notes-file CHANGELOG.md openapi.json image.env deploy/docker-compose.yml deploy/README.md
+
+  repair-digest:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/repair-v')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore registry name only for an identical released digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          version=${GITHUB_REF_NAME#repair-}
+          npm ci
+          gh release download "$version" -p image.env -O previous.env
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          bash deploy/verify-registry.sh "$version"
+          sed "s|^API_IMAGE=candidate@|API_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}@|" previous.env | cmp - image.env
+          gh release upload "$version" image.env --clobber
