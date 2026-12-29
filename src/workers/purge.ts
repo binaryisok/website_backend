@@ -21,6 +21,7 @@ export async function purgeAccount(pool: Pool) {
 			...[
 				"sessions",
 				"analytics_events",
+				"notification_outbox",
 				"jobs",
 				"tutor_usage",
 				"tutor_turns",
@@ -31,6 +32,11 @@ export async function purgeAccount(pool: Pool) {
 			const result = await db.query(sql, [account.id]);
 			count += result.rowCount ?? 0;
 		}
+		// Emitted after erasure; it carries only the deleted account's UUID.
+		await db.query(
+			"INSERT INTO notification_outbox(event,account_id) VALUES('account.deleted',$1)",
+			[account.id],
+		);
 		await db.query(
 			"INSERT INTO deletion_audit(rows_removed,objects_removed) VALUES($1,0)",
 			[count],

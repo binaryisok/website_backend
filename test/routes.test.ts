@@ -280,7 +280,18 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	const audit = await pool.query(
 		"SELECT rows_removed,objects_removed FROM deletion_audit",
 	);
-	assert.deepEqual(audit.rows, [{ rows_removed: "13", objects_removed: "0" }]);
+	// 13 domain rows plus 4 undelivered outbox rows: registered, two deletion
+	// requests and one restore. The purge then queues account.deleted.
+	assert.deepEqual(audit.rows, [{ rows_removed: "17", objects_removed: "0" }]);
+	assert.deepEqual(
+		(
+			await pool.query(
+				"SELECT event FROM notification_outbox WHERE account_id=$1",
+				[ownerId],
+			)
+		).rows,
+		[{ event: "account.deleted" }],
+	);
 	assert.equal(
 		(await pool.query("SELECT FROM accounts WHERE id=$1", [ownerId])).rowCount,
 		0,

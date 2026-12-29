@@ -178,6 +178,26 @@ Enable private routes in llm_orchestration and configure LLM_HMAC_SECRET
 on both services. Route PDF_URL through pdf_gateway and configure matching
 PDF_HMAC_SECRET values on the gateway and backend.
 
+### Notification hooks
+
+The backend writes one `notification_outbox` row in the same statement or
+transaction as each account and job change it reports:
+`account.registered`, `account.deletion_requested`, `account.restored`,
+`account.deleted` (written by the 30-day purge after erasure),
+`job.succeeded` and `job.failed` (written by the lease-guarded finish, so
+replays and stale completions emit nothing). Rows hold IDs only.
+
+Set NOTIFY_URL and NOTIFY_HMAC_SECRET (at least 32 bytes) to start the
+delivery worker. It POSTs each row to `/internal/v1/notifications` as
+[contracts/notifications/event.json](contracts/notifications/event.json),
+signed like the PDF gateway (no user ID line) and with the event `id` as
+Idempotency-Key. Delivery is at least once. Receivers must deduplicate on
+`id` and answer 2xx for duplicates. A 2xx deletes the row. Any other result
+retries after 2^attempts seconds (capped at one hour). After 12 attempts
+the row stays as a dead letter (`dead_at` set). Without NOTIFY_URL rows
+accumulate undelivered. The account purge removes an account's rows, and
+all rows expire with RETENTION_DAYS.
+
 ### Recorded tutor turns
 
 Pro accounts can POST JSON to `/v1/tutor/sessions/{session_id}/voice` with

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "notification-event.v1",
+  "title": "Notification event, POST /internal/v1/notifications",
+  "description": "Body the backend POSTs once per outbox row, at least once. The id is also sent as Idempotency-Key; receivers deduplicate on it and answer 2xx for duplicates. Events carry IDs only, never content, emails or names.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "type", "occurred_at", "account_id"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "type": {
+      "type": "string",
+      "enum": [
+        "account.registered",
+        "account.deletion_requested",
+        "account.restored",
+        "account.deleted",
+        "job.succeeded",
+        "job.failed"
+      ]
+    },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "account_id": { "type": "string", "format": "uuid" },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "kind": { "type": "string", "enum": ["worksheet", "evaluation", "pdf"] }
+      }
+    }
+  },
+  "if": {
+    "properties": { "type": { "enum": ["job.succeeded", "job.failed"] } }
+  },
+  "then": { "required": ["job"] },
+  "else": { "not": { "required": ["job"] } }
+}

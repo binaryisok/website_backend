@@ -193,7 +193,10 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 			const salt = randomBytes(16);
 			const digest = await hash(request.body.password, salt);
 			await pool.query(
-				"INSERT INTO accounts(email,password_salt,password_hash,age_attested_at,client_surface) VALUES ($1,$2,$3,now(),$4) ON CONFLICT(email) DO NOTHING",
+				`WITH created AS (
+ INSERT INTO accounts(email,password_salt,password_hash,age_attested_at,client_surface) VALUES ($1,$2,$3,now(),$4)
+ ON CONFLICT(email) DO NOTHING RETURNING id
+) INSERT INTO notification_outbox(event,account_id) SELECT 'account.registered',id FROM created`,
 				[
 					request.body.email.toLowerCase(),
 					salt,

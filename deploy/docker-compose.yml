@@ -37,6 +37,8 @@ services:
       PDF_URL:
       PDF_HMAC_SECRET:
       PDF_AUTH_KEY:
+      NOTIFY_URL:
+      NOTIFY_HMAC_SECRET:
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     stop_grace_period: 4m

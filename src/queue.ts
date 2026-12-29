@@ -135,6 +135,9 @@ export async function finish(
             INSERT INTO analytics_events(account_id,name,subject_id,outcome)
             SELECT account_id,${jobEvent("kind")}||'.finished',id,$3::text FROM updated
             WHERE ${jobEvent("kind")} IS NOT NULL
+        ), notified AS (
+            INSERT INTO notification_outbox(event,account_id,job_id,job_kind)
+            SELECT 'job.'||$3::text,account_id,id,kind FROM updated
         )
         SELECT id FROM updated`,
 		[claim.id, claim.lease_id, status, output],

@@ -32,6 +32,8 @@ test("Prometheus exposes bounded labels, histogram and worker metrics", async (t
 		"accounts_purged_total",
 		"artifacts_purged_total",
 		"budget_rejections_total",
+		"notifications_delivered_total",
+		"notification_failures_total",
 	])
 		assert.match(res.body, new RegExp("\\n" + name + " [0-9]+"));
 });

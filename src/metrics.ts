@@ -18,6 +18,14 @@ export const artifactsPurged = counter(
 	"artifacts_purged_total",
 	"Expired jobs and media removed",
 );
+export const notificationsDelivered = counter(
+	"notifications_delivered_total",
+	"Outbox notifications accepted by the receiver",
+);
+export const notificationFailures = counter(
+	"notification_failures_total",
+	"Failed notification delivery attempts",
+);
 export const rejected = counter(
 	"budget_rejections_total",
 	"Job and tutor quota denials",

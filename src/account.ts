@@ -115,7 +115,9 @@ export function accounts(
 		async (request: PasswordRequest, reply) => {
 			const user = await checkPassword(request);
 			const restored = await pool.query(
-				"UPDATE accounts SET deletion_requested_at=NULL WHERE id=$1 AND deletion_requested_at>now()-interval '30 days'",
+				`WITH restored AS (
+ UPDATE accounts SET deletion_requested_at=NULL WHERE id=$1 AND deletion_requested_at>now()-interval '30 days' RETURNING id
+) INSERT INTO notification_outbox(event,account_id) SELECT 'account.restored',id FROM restored`,
 				[user.id],
 			);
 			if (!restored.rowCount)
@@ -137,7 +139,9 @@ export function accounts(
 			const id = await authenticate(request);
 			await transaction(pool, async (db) => {
 				await db.query(
-					"UPDATE accounts SET deletion_requested_at=now() WHERE id=$1 AND NOT pending_deletion",
+					`WITH requested AS (
+ UPDATE accounts SET deletion_requested_at=now() WHERE id=$1 AND NOT pending_deletion RETURNING id
+) INSERT INTO notification_outbox(event,account_id) SELECT 'account.deletion_requested',id FROM requested`,
 					[id],
 				);
 				await db.query("DELETE FROM sessions WHERE account_id=$1", [id]);
