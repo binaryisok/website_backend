@@ -88,7 +88,11 @@ Save the session_id from auth_ok. On reconnect include it and the highest
 processed last_event_id in auth. Resume replays up to 2,000 event positions,
 skipping audio chunks. A larger gap or future cursor yields resume_unavailable.
 Backfill via `GET /v1/tutor/sessions/{session_id}/messages?after_event_id=0`.
-Use the returned next_cursor as cursor for subsequent pages. Session creation
+Use the returned next_cursor as cursor for subsequent pages.
+Both list operations take limit from 1 to 100 (default 20) and return
+`{items, page: {has_more, next_cursor}}`. Session cursors are opaque keyset
+positions on updated_at and id, so new sessions never shift later pages.
+A malformed cursor returns 400 BAD_REQUEST. Session creation
 and listing use POST and GET on `/v1/tutor/sessions`. GET and DELETE on
 `/v1/tutor/sessions/{session_id}` read or erase one owned session.
 

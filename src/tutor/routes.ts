@@ -7,6 +7,15 @@ import { authenticate } from "../auth.js";
 import { fault } from "../errors.js";
 import { path, protocol, maxFrame } from "./v2.js";
 import { createSession, findSession } from "./v2-store.js";
+import {
+	cursor,
+	decodeKeyset,
+	encodeKeyset,
+	limit,
+	page,
+	pageSize,
+	paginate,
+} from "../pagination.js";
 
 const security = [{ bearerAuth: [] }];
 const uuid = T.String({ format: "uuid" });
@@ -28,12 +37,10 @@ const create = T.Object(
 	{ additionalProperties: false },
 );
 const params = T.Object({ session_id: uuid });
-const page = T.Object({
-	has_more: T.Boolean(),
-	next_cursor: T.Optional(T.String()),
+const digits = T.String({
+	pattern: "^(0|[1-9][0-9]{0,8})$",
+	description: "Opaque cursor from page.next_cursor.",
 });
-const digits = T.String({ pattern: "^(0|[1-9][0-9]{0,8})$" });
-const limit = T.Optional(T.String({ pattern: "^([1-9][0-9]?|100)$" }));
 const query = T.Object(
 	{
 		cursor: T.Optional(digits),
@@ -43,7 +50,7 @@ const query = T.Object(
 	{ additionalProperties: false },
 );
 const list = T.Object(
-	{ cursor: T.Optional(digits), limit, mode: T.Optional(mode) },
+	{ cursor, limit, mode: T.Optional(mode) },
 	{ additionalProperties: false },
 );
 const sessions = "/v1/tutor/sessions";
@@ -128,20 +135,24 @@ export function tutorRoutes(app: FastifyInstance, pool: Pool) {
 		},
 		async (req) => {
 			const account = await authenticate(req);
-			const count = Number(req.query.limit ?? 25),
-				offset = Number(req.query.cursor ?? 0);
+			const count = pageSize(req.query.limit);
+			const after =
+				req.query.cursor === undefined ? null : decodeKeyset(req.query.cursor);
+			// Keyset on (updated_at,id) walks tutor_sessions_recent and never repeats or skips on inserts.
 			const { rows } = await pool.query(
-				`SELECT id,title,mode,false AS archived,last_event_id,created_at,updated_at FROM tutor_conversations
- WHERE protocol=2 AND account_id=$1 AND ($2::text IS NULL OR mode=$2) ORDER BY updated_at DESC,id DESC LIMIT $3 OFFSET $4`,
-				[account, req.query.mode, count + 1, offset],
+				`SELECT id,title,mode,false AS archived,last_event_id,created_at,updated_at,
+ (extract(epoch FROM updated_at)*1000000)::bigint::text AS position FROM tutor_conversations
+ WHERE protocol=2 AND account_id=$1 AND ($2::text IS NULL OR mode=$2)
+ AND ($4::bigint IS NULL OR (updated_at,id)<(timestamptz 'epoch'+$4::bigint*interval '1 microsecond',$5::uuid))
+ ORDER BY updated_at DESC,id DESC LIMIT $3`,
+				[account, req.query.mode, count + 1, after?.micros, after?.id],
 			);
-			return {
-				items: rows.slice(0, count),
-				page: {
-					has_more: rows.length > count,
-					next_cursor: rows.length > count ? String(offset + count) : undefined,
-				},
-			};
+			return paginate(
+				rows,
+				count,
+				({ position, ...row }) => row,
+				(last) => encodeKeyset(last.position, last.id),
+			);
 		},
 	);
 	app.get<{ Params: Static<typeof params> }>(
@@ -184,7 +195,7 @@ export function tutorRoutes(app: FastifyInstance, pool: Pool) {
 			const id = req.params.session_id,
 				account = await authenticate(req);
 			if (!(await findSession(pool, id, account))) throw missing();
-			const count = Number(req.query.limit ?? 25);
+			const count = pageSize(req.query.limit);
 			const cursor = Number(req.query.cursor ?? req.query.after_event_id ?? 0);
 			const { rows } = await pool.query(
 				`SELECT item FROM (
@@ -195,15 +206,12 @@ export function tutorRoutes(app: FastifyInstance, pool: Pool) {
  ) messages WHERE n>$3::bigint ORDER BY n LIMIT $4`,
 				[id, account, cursor, count + 1],
 			);
-			const items = rows.slice(0, count).map((row) => row.item);
-			return {
-				items,
-				page: {
-					has_more: rows.length > count,
-					next_cursor:
-						rows.length > count ? String(items.at(-1).event_id) : undefined,
-				},
-			};
+			return paginate(
+				rows,
+				count,
+				(row) => row.item,
+				(last) => String(last.item.event_id),
+			);
 		},
 	);
 }

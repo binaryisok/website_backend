@@ -2292,12 +2292,12 @@
         "parameters": [
           {
             "schema": {
-              "pattern": "^(0|[1-9][0-9]{0,8})$",
               "type": "string"
             },
             "in": "query",
             "name": "cursor",
-            "required": false
+            "required": false,
+            "description": "Opaque cursor from page.next_cursor."
           },
           {
             "schema": {
@@ -2306,7 +2306,8 @@
             },
             "in": "query",
             "name": "limit",
-            "required": false
+            "required": false,
+            "description": "Page size from 1 to 100. Defaults to 20."
           },
           {
             "schema": {
@@ -2413,6 +2414,7 @@
                           "type": "boolean"
                         },
                         "next_cursor": {
+                          "description": "Present only when has_more is true.",
                           "type": "string"
                         }
                       }
@@ -2600,7 +2602,8 @@
             },
             "in": "query",
             "name": "cursor",
-            "required": false
+            "required": false,
+            "description": "Opaque cursor from page.next_cursor."
           },
           {
             "schema": {
@@ -2618,7 +2621,8 @@
             },
             "in": "query",
             "name": "limit",
-            "required": false
+            "required": false,
+            "description": "Page size from 1 to 100. Defaults to 20."
           },
           {
             "schema": {
@@ -2735,6 +2739,7 @@
                           "type": "boolean"
                         },
                         "next_cursor": {
+                          "description": "Present only when has_more is true.",
                           "type": "string"
                         }
                       }
