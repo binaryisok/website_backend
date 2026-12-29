@@ -8,6 +8,10 @@ See AGENTS.md for the rules agents follow here, and docs/plan.md for the milesto
 
 ## Local development
 
+Start the [canonical Compose stack and three-service smoke](docs/runbook.md#canonical-local-stack) under `deploy/lane`.
+
+### Backend-only checks
+
 Use Node 22, npm, OpenSSL and Docker. Run `npm ci` and `npm run check`
 for lint, formatting checks, type checking, tests and build. Tests provision
 and remove an isolated PostgreSQL 18 container. Run `npm run format` to

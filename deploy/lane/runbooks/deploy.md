@@ -1,6 +1,6 @@
 # Deploy
 
-Scope: the compose stack in `compose/` on a single host (local, staging, or a small production box).
+For local builds follow the [canonical runbook](../../../docs/runbook.md). These steps assume a private host with prebuilt images.
 All commands run from `compose/` on the target host. `C="docker compose"` below.
 
 ## Preconditions
@@ -36,13 +36,8 @@ All commands run from `compose/` on the target host. `C="docker compose"` below.
    ```sh
    $C pull website_backend llm_orchestration pdf_katex website_frontend
    ```
-5. **Migrate**, one service at a time, before any app container is replaced:
-   ```sh
-   $C run --rm llm_orchestration_migrate
-   $C run --rm website_backend_migrate
-   ```
-   If a migration fails: stop here. The running containers still serve the old schema. Fix forward or
-   restore from step 2 (see `rollback.md`).
+5. Both services migrate on startup. If startup fails, inspect the migration
+   error before proceeding and follow `rollback.md` for recovery.
 6. **Replace app containers, back to front**, waiting for health each time:
    ```sh
    $C up -d --no-build --no-deps --wait pdf_katex
@@ -55,8 +50,8 @@ All commands run from `compose/` on the target host. `C="docker compose"` below.
    with `last_event_id`. On one host there is a short gap (seconds) while the new container starts;
    schedule production deploys outside peak study hours.
 7. **Verify** (10 minutes):
-   - `$C ps` shows every service `healthy`; `minio-init` and the migrate jobs `exited (0)`.
-   - `curl -fsS http://127.0.0.1:${BACKEND_HOST_PORT:-8080}/v1/healthz` and the frontend `/api/healthz` return 200.
+   - `$C ps` shows every service `healthy`; `minio-init` `exited (0)`.
+   - `curl -fsS http://127.0.0.1:${BACKEND_HOST_PORT:-8080}/v1/health` and the frontend `/health` return 200.
    - Grafana "HTTP" dashboard: 5xx ratio back under 1%, p95 near its pre-deploy level.
    - Grafana "Tutor socket": open sockets recovered to the pre-deploy level within ~2 minutes,
      resume success above 98%.
@@ -69,7 +64,8 @@ If any check in step 7 fails and the cause is not obvious within 15 minutes, rol
 ## First-time setup on a new host
 
 ```sh
-cp .env.example stack.env   # fill every value; secrets from the vault
+./local.sh
+# Replace generated credentials with vault values and configure image tags before starting.
 chmod 600 stack.env
 ./render-env.sh stack.env
 docker compose up -d --wait

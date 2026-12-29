@@ -16,6 +16,7 @@ export function session(
 	send: (frame: Server) => Promise<void>,
 	close: (code: number) => void,
 	signal: AbortSignal,
+	request_id: string = randomUUID(),
 ) {
 	const { pool, access, llm, limits = { free: 20, pro: 200 } } = options;
 	let token = "",
@@ -29,7 +30,7 @@ export function session(
 			code,
 			message: code,
 			details: {},
-			request_id: randomUUID(),
+			request_id,
 		});
 		if (status) close(status);
 	}
@@ -75,7 +76,14 @@ export function session(
 		if (typeof result === "object") return send(result.event);
 		if (result !== "OK") return error(result);
 		try {
-			for await (const answer of ask(llm, token, id, frame, signal)) {
+			for await (const answer of ask(
+				llm,
+				token,
+				id,
+				frame,
+				signal,
+				request_id,
+			)) {
 				await send(await record(pool, id, frame.client_message_id, answer));
 			}
 		} catch {

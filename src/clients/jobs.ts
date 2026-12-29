@@ -5,6 +5,7 @@ export async function runJob(
 	service: Authenticated,
 	id: string,
 	input: { html: string } | { script: string },
+	requestId = id,
 ) {
 	const pdf = "html" in input;
 	const route = pdf ? "/v1/renders" : "/internal/v1/grading";
@@ -23,6 +24,7 @@ export async function runJob(
 				redirect: "error",
 				headers: {
 					authorization: `Bearer ${service.bearer}`,
+					"x-request-id": requestId,
 					accept,
 					...(body
 						? { "content-type": "application/json", "idempotency-key": id }

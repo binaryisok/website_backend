@@ -24,6 +24,7 @@ export async function enqueue(
 	account: string,
 	key: string,
 	request: Work,
+	requestId?: string,
 ) {
 	const values = [account, key, request];
 	return transaction(pool, async (db) => {
@@ -53,10 +54,10 @@ export async function enqueue(
             ON CONFLICT (account_id,idempotency_key) DO NOTHING
             RETURNING id,request->>'kind' AS kind,status
         ), scheduled AS (
-            INSERT INTO job_queue(job_id,kind) SELECT id,kind FROM created
+            INSERT INTO job_queue(job_id,kind,request_id) SELECT id,kind,$4 FROM created
         )
         SELECT * FROM created`,
-			values,
+			[...values, requestId],
 		);
 		return inserted.rows[0];
 	});
@@ -70,7 +71,12 @@ export async function lookup(pool: Pool, account: string, id: string) {
 	return result.rows[0];
 }
 
-type Claim = { id: string; lease_id: string; request: Work };
+type Claim = {
+	request_id: string | null;
+	id: string;
+	lease_id: string;
+	request: Work;
+};
 
 export function validateLease(seconds: number) {
 	if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 3600) {
@@ -92,10 +98,10 @@ export async function claim(
             UPDATE job_queue SET lease_id=gen_random_uuid(),
                 available_at=clock_timestamp()+make_interval(secs=>$1)
             FROM candidate WHERE job_queue.job_id=candidate.job_id
-            RETURNING job_queue.job_id,lease_id
+            RETURNING job_queue.job_id,lease_id,request_id
         )
         UPDATE jobs SET status='running' FROM leased WHERE jobs.id=leased.job_id
-        RETURNING jobs.id,leased.lease_id,jobs.request`,
+        RETURNING jobs.id,leased.lease_id,leased.request_id,jobs.request`,
 		[validateLease(seconds), kinds],
 	);
 	return result.rows[0];

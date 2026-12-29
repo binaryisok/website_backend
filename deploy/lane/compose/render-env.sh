@@ -45,6 +45,7 @@ awk -v out="$tmp" -v tpl_opts="$(keys "$TEMPLATE" | awk -F'\t' '$3==1 {printf "%
   /^# >>> / { sec = $3; name = sec; gsub("/", "__", name); f = out "/" name; printf "" > f; next }
   /^[A-Za-z_][A-Za-z0-9_]*=/ {
     k = $0; sub(/=.*/, "", k); v = $0; sub(/^[^=]*=/, "", v)
+    if (v ~ /@[[:alnum:]_]+@/) { print "render-env: unresolved placeholder in " k > "/dev/stderr"; bad = 1 }
     if (v == "" && !((sec "|" k) in optional)) { printf "render-env: %s: %s is empty\n", sec, k > "/dev/stderr"; bad = 1 }
     if (v != "") print $0 >> f
   }

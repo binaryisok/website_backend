@@ -1,0 +1,20 @@
+services:
+  provider:
+    image: ${IMAGE_REGISTRY}/website_backend:local
+    command: [node, /provider.cjs]
+    volumes:
+      - ./provider.cjs:/provider.cjs:ro
+      - ./key.pem:/key.pem:ro
+      - ./cert.pem:/cert.pem:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(8443,'127.0.0.1',()=>process.exit(0))"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+  llm_orchestration:
+    environment:
+      SSL_CERT_FILE: /cert.pem
+      OPENAI_API_KEY: ${FIXTURE_KEY}
+    volumes:
+      - ./models.yaml:/srv/models.yaml:ro
+      - ./cert.pem:/cert.pem:ro

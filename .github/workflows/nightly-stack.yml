@@ -1,0 +1,80 @@
+name: nightly-stack
+
+on:
+  schedule:
+    - cron: "30 20 * * *" # 02:00 IST
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA to build in every repo
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-stack
+  cancel-in-progress: false
+
+jobs:
+  stack-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ORG: ${{ vars.STACK_ORG || github.repository_owner }}
+      REF: ${{ inputs.ref || 'main' }}
+    steps:
+      - name: Check out llm_orchestration
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ORG }}/llm_orchestration
+          ref: ${{ env.REF }}
+          path: stack/llm_orchestration
+          token: ${{ secrets.STACK_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Check out website_backend
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ env.REF }}
+          path: stack/website_backend
+          token: ${{ secrets.STACK_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Check out pdf_katex
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ORG }}/pdf_katex
+          ref: ${{ env.REF }}
+          path: stack/pdf_katex
+          token: ${{ secrets.STACK_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Check out website_frontend
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ORG }}/website_frontend
+          ref: ${{ env.REF }}
+          path: stack/website_frontend
+          token: ${{ secrets.STACK_READ_TOKEN || github.token }}
+          persist-credentials: false
+
+      - name: Record commits under test
+        run: |
+          {
+            echo "### Commits under test ($REF)"
+            for r in llm_orchestration website_backend pdf_katex website_frontend; do
+              echo "- $r: \`$(git -C "stack/$r" rev-parse --short HEAD)\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Exercise tutor and PDF through the lane
+        working-directory: stack/website_backend
+        run: |
+          npm ci --no-audit --no-fund
+          bash deploy/lane/ci-scripts/smoke-stack.sh

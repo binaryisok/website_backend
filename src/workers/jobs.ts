@@ -31,7 +31,12 @@ export async function processOne(pool: Pool, { llm, pdf }: Services) {
 				throw Error();
 			output = { feedback };
 		} else if (request.kind === "pdf" && pdf) {
-			const { bytes } = await runJob(pdf, id, { html: request.html });
+			const { bytes } = await runJob(
+				pdf,
+				id,
+				{ html: request.html },
+				lease.request_id ?? id,
+			);
 			if (!bytes?.subarray(0, 5).equals(Buffer.from("%PDF-"))) throw Error();
 			output = { pdf_base64: bytes.toString("base64") };
 		} else throw Error();

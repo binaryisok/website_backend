@@ -13,13 +13,17 @@ export async function* ask(
 	id: string,
 	turn: Turn,
 	signal: AbortSignal,
+	request_id: string,
 ): AsyncGenerator<Answer> {
 	signal.throwIfAborted();
 	const path = "/internal/v2/tutor";
 	const ws = new WebSocket(new URL(path, service.url), {
 		maxPayload: 1100000,
 		handshakeTimeout: 5000,
-		headers: sign(service.secret, "GET", path, ""),
+		headers: {
+			...sign(service.secret, "GET", path, ""),
+			"x-request-id": request_id,
+		},
 	});
 	const stop = () => ws.terminate();
 	ws.on("error", stop);
@@ -57,6 +61,7 @@ export async function* ask(
 			if (!ready) {
 				if (frame.type !== "ready" || frame.version !== 2) throw Error();
 				ready = true;
+				console.info(JSON.stringify({ request_id, event: "tutor.ready" }));
 				ws.send(JSON.stringify(turn));
 				continue;
 			}

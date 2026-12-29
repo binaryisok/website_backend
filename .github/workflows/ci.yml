@@ -2,8 +2,20 @@ name: CI
 on: [push, pull_request]
 permissions:
   contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  ci:
+    uses: ./.github/workflows/node-ci.yml
+    with:
+      node-version: "22"
+      npm-check: true
+
   verify:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,7 +26,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run check
       - run: bash deploy/test-registry.sh
       - run: docker build -t study-api .
       - name: Gate breaking changes

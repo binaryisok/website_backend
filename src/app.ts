@@ -1,3 +1,4 @@
+import { requestId } from "./request-id.js";
 import { passwordBudget } from "./admission.js";
 import { fault } from "./errors.js";
 import { jobs } from "./jobs.js";
@@ -13,6 +14,7 @@ export function buildApp({
 }: Omit<Options, "access"> & { secret: string }) {
 	const app = Fastify({
 		requestIdHeader: false,
+		genReqId: (req) => requestId(req.headers["x-request-id"]),
 		ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
 	});
 	errors(app);

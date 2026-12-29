@@ -1,9 +1,8 @@
 # JEE study platform: full local / single-host stack.
 #
 # Setup (see ../runbooks/deploy.md):
-#   cp .env.example stack.env        # fill in every value, never commit stack.env
-#   ./render-env.sh stack.env        # writes ./.env (compose interpolation) and ./env/*.env
-#   docker compose up -d --wait
+#   ./local.sh                        # generate local credentials once and render env files
+#   docker compose up --build -d --wait
 #   docker compose --profile observability up -d --wait   # adds collector, Prometheus, Grafana, Jaeger
 #
 # Each container only receives the env files it is listed with below. No values live in this file
@@ -28,7 +27,7 @@ services:
   # ------------------------------------------------------------------ data
   postgres:
     <<: *app
-    image: pgvector/pgvector:1.0.0-pg17
+    image: pgvector/pgvector:pg16
     env_file: [./env/postgres.env]
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -47,7 +46,7 @@ services:
 
   redis:
     <<: *app
-    image: redis:8.4-alpine
+    image: redis:7-alpine
     user: redis
     env_file: [./env/redis.env]
     # Password goes into a 0600 config file instead of argv so it does not show in `ps`.
@@ -102,37 +101,23 @@ services:
       minio: { condition: service_healthy }
     restart: "no"
 
-  # -------------------------------------------------------------- migrations
-  website_backend_migrate:
-    # Same image as website_backend. Owns schema `app`. Must be expand-only (see runbooks/rollback.md).
-    image: ${IMAGE_REGISTRY:-jee}/website_backend:${WEBSITE_BACKEND_TAG:-local}
-    env_file: [./env/shared.env, ./env/website_backend.env]
-    command: ["npm", "run", "migrate"]
-    depends_on:
-      postgres: { condition: service_healthy }
-    restart: "no"
-
-  llm_orchestration_migrate:
-    # Same image as llm_orchestration. Owns schema `orchestration`.
-    image: ${IMAGE_REGISTRY:-jee}/llm_orchestration:${LLM_ORCHESTRATION_TAG:-local}
-    env_file: [./env/shared.env, ./env/llm_orchestration.env]
-    command: ["alembic", "upgrade", "head"]
-    depends_on:
-      postgres: { condition: service_healthy }
-    restart: "no"
-
   # ------------------------------------------------------------------- apps
   pdf_katex:
     <<: *app
+    init: false # image already runs tini
     image: ${IMAGE_REGISTRY:-jee}/pdf_katex:${PDF_KATEX_TAG:-local}
-    build: { context: "${PDF_KATEX_SRC:-../../pdf_katex}" }
+    build: { context: "${PDF_KATEX_SRC:-../../../../pdf_katex}" }
     env_file: [./env/shared.env, ./env/pdf_katex.env]
+    environment:
+      NODE_OPTIONS: --require=/lane.cjs
+    volumes:
+      - ./render-log.cjs:/lane.cjs:ro
     expose: ["3001"]
     depends_on:
       minio-init: { condition: service_completed_successfully }
       otel-collector: *otel-dep
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -142,17 +127,20 @@ services:
   llm_orchestration:
     <<: *app
     image: ${IMAGE_REGISTRY:-jee}/llm_orchestration:${LLM_ORCHESTRATION_TAG:-local}
-    build: { context: "${LLM_ORCHESTRATION_SRC:-../../llm_orchestration}" }
+    build: { context: "${LLM_ORCHESTRATION_SRC:-../../../../llm_orchestration}" }
     env_file: [./env/shared.env, ./env/llm_orchestration.env]
+    command: [".venv/bin/uvicorn", "lane:app", "--host", "0.0.0.0"]
+    volumes:
+      - ./lane.py:/srv/lane.py:ro
+      - ledger:/data
     expose: ["8000"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       minio-init: { condition: service_completed_successfully }
-      llm_orchestration_migrate: { condition: service_completed_successfully }
       otel-collector: *otel-dep
     healthcheck:
-      test: ["CMD", "python", "-c", "import sys,urllib.request as u; sys.exit(0 if u.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"]
+      test: ["CMD", "python", "-c", "import sys,urllib.request as u; sys.exit(0 if u.urlopen('http://127.0.0.1:8000/v1/health', timeout=4).status == 200 else 1)"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -162,22 +150,21 @@ services:
   website_backend:
     <<: *app
     image: ${IMAGE_REGISTRY:-jee}/website_backend:${WEBSITE_BACKEND_TAG:-local}
-    build: { context: "${WEBSITE_BACKEND_SRC:-../../website_backend}" }
+    build: { context: "${WEBSITE_BACKEND_SRC:-../../..}" }
     env_file: [./env/shared.env, ./env/website_backend.env]
     ports:
       - "${HOST_BIND_ADDR:-127.0.0.1}:${BACKEND_HOST_PORT:-8080}:8080"
-    # Must exceed TUTOR_WS_DRAIN_TIMEOUT_SECONDS so open tutor sockets get a 1012 close and can resume.
+    # Must exceed the backend drain timeout so open tutor sockets get a 1012 close and can resume.
     stop_grace_period: ${WEBSITE_BACKEND_STOP_GRACE:-45s}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       minio-init: { condition: service_completed_successfully }
-      website_backend_migrate: { condition: service_completed_successfully }
       llm_orchestration: { condition: service_healthy }
       pdf_katex: { condition: service_healthy }
       otel-collector: *otel-dep
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -187,7 +174,7 @@ services:
   website_frontend:
     <<: *app
     image: ${IMAGE_REGISTRY:-jee}/website_frontend:${WEBSITE_FRONTEND_TAG:-local}
-    build: { context: "${WEBSITE_FRONTEND_SRC:-../../website_frontend}" }
+    build: { context: "${WEBSITE_FRONTEND_SRC:-../../../../website_frontend}" }
     env_file: [./env/shared.env, ./env/website_frontend.env]
     ports:
       - "${HOST_BIND_ADDR:-127.0.0.1}:${FRONTEND_HOST_PORT:-3000}:3000"
@@ -195,7 +182,7 @@ services:
       website_backend: { condition: service_healthy }
       otel-collector: *otel-dep
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -264,6 +251,7 @@ services:
       start_period: 30s
 
 volumes:
+  ledger:
   pgdata:
   redisdata:
   miniodata:

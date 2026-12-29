@@ -114,12 +114,21 @@ export async function jobs(app: FastifyInstance, pool: Pool) {
 					account,
 					req.headers["idempotency-key"],
 					payload,
+					req.id,
 				);
 				if (!result)
 					throw fault(
 						409,
 						"CONFLICT",
 						"Key already used for a different request",
+					);
+				if (category === "pdf")
+					console.info(
+						JSON.stringify({
+							request_id: req.id,
+							event: "pdf.accepted",
+							job_id: result.id,
+						}),
 					);
 				return reply.code(202).send(result);
 			},

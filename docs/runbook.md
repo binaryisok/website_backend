@@ -1,5 +1,59 @@
 # Website backend operations
 
+## Canonical local stack
+
+Use [deploy/lane/compose](../deploy/lane/compose) with Docker Compose 2.20.2+
+and Engine 25+, Bash, Python 3, OpenSSL and Node 22. Check out
+`website_backend`, `llm_orchestration`, `pdf_katex` and `website_frontend`
+as siblings. From the backend root run
+
+```sh
+npm ci
+cd deploy/lane/compose
+./local.sh
+docker compose up --build -d --wait --wait-timeout 300
+docker compose ps -a
+curl -fsS http://127.0.0.1:8080/v1/health
+curl -fsS http://127.0.0.1:3000/health
+```
+
+The API and orchestration service migrate their own schemas on startup.
+MinIO initialization exits successfully once. Redis, pgvector, MinIO and
+the four apps have health checks. Add `--profile observability` before
+`up` for the optional telemetry stack. Run `docker compose down` to stop
+while keeping data.
+
+`local.sh` creates a private `stack.env` once and renders per-service files.
+Keep it with the volumes. Edit it for source path overrides or to supply
+OPENAI_API_KEY for live calls, then rerun the setup commands. Keep the
+local stack on loopback with trusted input only. Chromium runs without
+its sandbox inside the PDF container. Keep private services off ingress.
+
+## Three-service smoke
+
+From the backend root after `npm ci`, run
+`bash deploy/lane/ci-scripts/smoke-stack.sh`. It builds sibling sources
+and uses a disposable Compose project with random ports, fresh credentials
+and volumes. Set `SMOKE_PREBUILT=1` to reuse the four `jee/*:local` images.
+The test requires no provider account. A local HTTPS fixture supplies only
+the external model stream. The real orchestrator authenticates the user,
+applies its budget and streams through the backend. The test checks two
+deltas and completion, polls the PDF job and verifies the Chromium PDF.
+It matches a fresh X-Request-ID UUID in structured logs from the backend,
+orchestrator and renderer. Compose mounts logging hooks in the latter two.
+The script removes its project and volumes on exit.
+
+GitHub Actions runs `nightly-stack` at 20:30 UTC daily. Choose **Run workflow**
+or run `gh workflow run nightly-stack.yml -f ref=main` for an immediate run.
+Use a ref present in all four repositories. STACK_ORG overrides the sibling
+owner and STACK_READ_TOKEN supplies read access for private checkouts.
+Push and PR checks use the lane's Node workflow adapted to `npm run check`.
+
+## Backend release deployment
+
+The smaller release manifest below is for backend image verification and
+deployment with separately managed upstreams.
+
 Use Docker Compose v2+ on Linux. Run from the repository root with
 `function study_stack() { docker compose -f deploy/docker-compose.yml "$@"; }`.
 Inject POSTGRES_PASSWORD (random hex), JWT_SECRET (at least 32 random bytes

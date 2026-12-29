@@ -1,3 +1,4 @@
+import { requestId } from "../request-id.js";
 import type { FastifyInstance } from "fastify";
 import { WebSocketServer, WebSocket } from "ws";
 import { session, type Options } from "./session.js";
@@ -52,6 +53,7 @@ export function gateway(app: FastifyInstance, options: Options) {
 					}),
 				close,
 				controller.signal,
+				requestId(req.headers["x-request-id"]),
 			);
 			let chain = Promise.resolve(),
 				queued = 0;

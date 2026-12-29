@@ -2,3 +2,5 @@ node_modules
 dist
 .env*
 !.env.example
+deploy/lane/compose/env/
+deploy/lane/compose/stack.env
