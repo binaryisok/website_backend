@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { accountsPurged } from "../metrics.js";
 import { purgeArtifacts, retentionDays } from "./retention.js";
 import type { Pool } from "pg";
@@ -46,18 +47,29 @@ export function startPurge(pool: Pool) {
 	let running: Promise<void>;
 	function run() {
 		running = (async () => {
+			const started = performance.now();
+			let status = "succeeded";
 			try {
 				while (!stopped && (await purgeAccount(pool))) {}
 			} catch {
-				console.error("Account purge failed. Retrying next cycle.");
+				status = "failed";
 			}
 			if (!stopped) {
 				try {
 					await purgeArtifacts(pool, days, true);
 				} catch {
-					console.error("Retention purge failed. Retrying next cycle.");
+					status = "failed";
 				}
 			}
+			console.info(
+				JSON.stringify({
+					request_id: randomUUID(),
+					account_id: null,
+					route: "purge",
+					status,
+					duration_ms: performance.now() - started,
+				}),
+			);
 			if (!stopped) timer = setTimeout(run, 60000);
 		})();
 	}

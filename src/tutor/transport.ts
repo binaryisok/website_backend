@@ -10,9 +10,6 @@ export function gateway(app: FastifyInstance, options: Options) {
 		const id = requestId(req.headers["x-request-id"]);
 		req.headers["x-request-id"] = id;
 		headers.push(`x-request-id: ${id}`);
-		console.info(
-			JSON.stringify({ request_id: id, route: req.url, status: 101 }),
-		);
 	});
 	const pending = new Set<Promise<void>>();
 	let draining = false;
@@ -37,9 +34,21 @@ export function gateway(app: FastifyInstance, options: Options) {
 			}),
 	);
 	app.server.on("upgrade", (req, socket, head) => {
+		const started = performance.now();
 		if (req.url === path) return;
 		if (draining || req.url !== "/v1/tutor") return socket.destroy();
 		sockets.handleUpgrade(req, socket, head, (ws) => {
+			const request_id = requestId(req.headers["x-request-id"]);
+			console.info(
+				JSON.stringify({
+					request_id,
+					account_id: null,
+					method: "GET",
+					route: "/v1/tutor",
+					status: 101,
+					duration_ms: performance.now() - started,
+				}),
+			);
 			const controller = new AbortController();
 			function close(code: number) {
 				controller.abort();

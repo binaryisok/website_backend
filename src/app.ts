@@ -12,6 +12,13 @@ import Fastify from "fastify";
 import swagger from "@fastify/swagger";
 import { errors } from "./errors.js";
 import { gateway, type Options } from "./tutor/transport.js";
+declare module "fastify" {
+	interface FastifyRequest {
+		accountId: string | null;
+		errorCode?: string;
+		acceptedPdf?: string;
+	}
+}
 export function buildApp({
 	pool,
 	secret,
@@ -22,6 +29,7 @@ export function buildApp({
 		genReqId: (req) => requestId(req.headers["x-request-id"]),
 		ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
 	});
+	app.decorateRequest("accountId", null);
 	app.addHook("onRequest", async (req, reply) => {
 		reply.header("x-request-id", req.id);
 	});
@@ -30,7 +38,13 @@ export function buildApp({
 			JSON.stringify({
 				request_id: req.id,
 				method: req.method,
-				route: req.routeOptions.url,
+				route: req.routeOptions.url ?? "unmatched",
+				account_id: req.accountId,
+				duration_ms: reply.elapsedTime,
+				code: req.errorCode,
+				...(req.acceptedPdf
+					? { event: "pdf.accepted", job_id: req.acceptedPdf }
+					: {}),
 				status: reply.statusCode,
 			}),
 		);

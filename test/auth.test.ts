@@ -73,7 +73,7 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 	await t.test(
 		"unknown email and wrong password have identical correlated 401s",
 		async (t) => {
-			const log = t.mock.method(console, "warn", () => {});
+			const log = t.mock.method(console, "info", () => {});
 			for (const payload of [
 				{ ...account, email: randomUUID() + "@example.org" },
 				{ ...account, password: randomValue() },
@@ -93,7 +93,13 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 					details: {},
 					request_id: id,
 				});
-				assert.deepEqual(JSON.parse(log.mock.calls.at(-1)?.arguments[0]), {
+				const { duration_ms, ...entry } = JSON.parse(
+					log.mock.calls.at(-1)?.arguments[0],
+				);
+				assert.ok(Number.isFinite(duration_ms) && duration_ms >= 0);
+				assert.deepEqual(entry, {
+					account_id: null,
+					method: "POST",
 					request_id: id,
 					route: "/v1/auth/login",
 					status: 401,

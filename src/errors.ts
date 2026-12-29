@@ -59,15 +59,7 @@ export function errors(app: FastifyInstance) {
 						: typeof status === "number" && status >= 400 && status < 500
 							? fault(400, "BAD_REQUEST", "Invalid request")
 							: fault(500, "INTERNAL_ERROR", "Internal server error");
-		if (request.routeOptions.url === "/v1/auth/login")
-			console.warn(
-				JSON.stringify({
-					request_id: request.id,
-					route: request.routeOptions.url,
-					status: error.statusCode,
-					code: error.code,
-				}),
-			);
+		request.errorCode = error.code;
 		reply.code(error.statusCode).send({
 			code: error.code,
 			message: error.message,

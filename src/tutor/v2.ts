@@ -32,6 +32,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 		await Promise.allSettled(pending.values());
 	});
 	app.server.on("upgrade", (req, socket, head) => {
+		const started = performance.now();
 		if (req.url !== path) return;
 		const origin = req.headers.origin;
 		const allowed = process.env.TUTOR_ORIGINS?.split(",").filter(Boolean) ?? [];
@@ -50,6 +51,16 @@ export function frontend(app: FastifyInstance, options: Options) {
 		const request_id = requestId(req.headers["x-request-id"]);
 		req.headers["x-request-id"] = request_id;
 		wss.handleUpgrade(req, socket, head, (ws) => {
+			console.info(
+				JSON.stringify({
+					request_id,
+					account_id: null,
+					method: "GET",
+					route: path,
+					status: 101,
+					duration_ms: performance.now() - started,
+				}),
+			);
 			let id = "",
 				token = "",
 				nonce = "",

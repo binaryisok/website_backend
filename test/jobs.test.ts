@@ -173,7 +173,9 @@ test("worksheet submission, replay, ownership and lease recovery", async (t) => 
 		assert.deepEqual((await post(user)).json(), result.json());
 	}
 	assert.equal(await claim(pool), undefined);
-	const pending = (await post(peer, payload, randomUUID())).json();
+	const log = t.mock.method(console, "info", () => {});
+	const submitted = await post(peer, payload, randomUUID());
+	const pending = submitted.json();
 	const stop = worker(pool, {});
 	try {
 		for (let i = 0; i < 100; i++) {
@@ -184,6 +186,33 @@ test("worksheet submission, replay, ownership and lease recovery", async (t) => 
 	} finally {
 		await stop();
 	}
+	const records = log.mock.calls
+		.map(({ arguments: [line] }) => JSON.parse(line))
+		.filter((r) => r.request_id === submitted.headers["x-request-id"]);
+	log.mock.restore();
+	assert.equal(records.length, 2);
+	const account_id = next.account_id;
+	for (const record of records)
+		assert.ok(Number.isFinite(record.duration_ms) && record.duration_ms >= 0);
+	const request_id = submitted.headers["x-request-id"];
+	assert.deepEqual(records, [
+		{
+			request_id,
+			account_id,
+			method: "POST",
+			route: "/v1/jobs",
+			status: 202,
+			duration_ms: records[0].duration_ms,
+		},
+		{
+			request_id,
+			account_id,
+			job_id: pending.id,
+			route: "worksheet",
+			status: "succeeded",
+			duration_ms: records[1].duration_ms,
+		},
+	]);
 	const legacy = (await get(peer, pending.id)).json();
 	assert.equal(fetched(legacy), true);
 	assert.equal("result" in legacy, false);

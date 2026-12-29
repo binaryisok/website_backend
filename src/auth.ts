@@ -129,7 +129,9 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 	const resolve: ResolveSession = async (request) => {
 		const header = request.headers.authorization;
 		if (!header?.startsWith("Bearer ")) throw unauthorized();
-		return access(header.slice(7));
+		const current = await access(header.slice(7));
+		request.accountId = current.id;
+		return current;
 	};
 	async function access(token: string) {
 		const claims = await verify(token, "access");
@@ -227,6 +229,7 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 			!timingSafeEqual(digest, user.password_hash)
 		)
 			throw unauthorized();
+		request.accountId = user.id;
 		return user;
 	}
 	accounts(app, pool, { credentials, limit, checkPassword });
@@ -263,6 +266,7 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 				[user.id],
 			);
 			if (!session) throw unauthorized();
+			request.accountId = session.account_id;
 			return issue(session);
 		},
 	);
@@ -297,6 +301,7 @@ export async function auth(app: FastifyInstance, pool: Pool, secret: string) {
 				]);
 				throw unauthorized();
 			}
+			request.accountId = session.account_id;
 			return issue(session);
 		},
 	);

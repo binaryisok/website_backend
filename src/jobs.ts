@@ -137,14 +137,7 @@ export async function jobs(app: FastifyInstance, pool: Pool, llm?: Service) {
 						"CONFLICT",
 						"Key already used for a different request",
 					);
-				if (category === "pdf")
-					console.info(
-						JSON.stringify({
-							request_id: req.id,
-							event: "pdf.accepted",
-							job_id: result.id,
-						}),
-					);
+				if (category === "pdf") req.acceptedPdf = result.id;
 				return reply.code(202).send(result);
 			},
 		);
