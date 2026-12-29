@@ -1,3 +1,6 @@
+import { worker } from "../src/workers/jobs.js";
+import { worksheet } from "../src/workers/worksheet.js";
+import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -170,6 +173,26 @@ test("worksheet submission, replay, ownership and lease recovery", async (t) => 
 		assert.deepEqual((await post(user)).json(), result.json());
 	}
 	assert.equal(await claim(pool), undefined);
+	const pending = (await post(peer, payload, randomUUID())).json();
+	const stop = worker(pool, {});
+	try {
+		for (let i = 0; i < 100; i++) {
+			const response = (await get(peer, pending.id)).json();
+			if (response.status === "succeeded") break;
+			await delay(50);
+		}
+	} finally {
+		await stop();
+	}
+	const done = (await get(peer, pending.id)).json();
+	assert.equal(fetched(done), true);
+	assert.equal(done.status, "succeeded");
+	assert.equal(done.result.topic, payload.topic);
+	assert.equal(done.result.questions.length, 10);
+	assert.match(done.result.questions[9].answer, /^90 mN/);
+	assert.equal((await get(owner, pending.id)).statusCode, 404);
+	assert.equal(await claim(pool), undefined);
+	assert.equal((await post(peer, payload, randomUUID())).statusCode, 202);
 	const burst = () =>
 		Promise.all(
 			Array.from({ length: 6 }, () => post(owner, payload, randomUUID())),
@@ -205,4 +228,15 @@ test("password budget resets and isolates clients", () => {
 	assert(!allow("a", 59999));
 	assert(allow("b", 59999));
 	assert(allow("a", 60000));
+});
+
+test("worksheet prompts stay distinct at the request limit", () => {
+	for (const topic of ["Optics", "Quadratic equations", "Organic chemistry"]) {
+		const { questions } = worksheet({
+			kind: "worksheet",
+			topic,
+			question_count: 50,
+		});
+		assert.equal(new Set(questions.map((q) => q.prompt)).size, 50);
+	}
 });

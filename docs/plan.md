@@ -10,6 +10,7 @@ build the image, push each commit and check CI. M3 includes evaluation and PDF s
 
 | Item | Status | Evidence |
 | --- | --- | --- |
+| Worksheets | Complete | Built-in generation, status results, free quota recovery and deployment smoke polling. |
 | Fresh database | Complete | test/fresh.test.ts migrates template0, registers with attestation, logs in and authenticates a profile request. |
 | Sign-in failures | Complete | test/auth.test.ts checks identical 401 UNAUTHORIZED responses and sanitized request ID logs. |
 | Tutor text and voice | Implemented for PCM | test/tutor-v2.test.ts checks signed orchestration with a simulated peer, PostgreSQL history, replay, disconnects, idempotency and isolation. |
@@ -50,7 +51,7 @@ Define the shared asynchronous contract with a first worksheet request
 and owner-only status lookup. Use a durable PostgreSQL queue table in the
 same transaction as the job. Scope Idempotency-Key by account, reject
 payload changes and allow safe replay. Provide worker claim, lease recovery
-and guarded success/failure transitions. Generation remains future work.
+and guarded success/failure transitions. The local worksheet worker handles accepted requests.
 Tests cover invalid requests, concurrent replay, key conflicts, ownership,
 parallel consumers, stale completions and terminal status in real PostgreSQL.
 
@@ -73,7 +74,7 @@ rehearse a Compose rollout.
 ## M5 — chore: release the backend
 
 Publish a tested GHCR image, deploy manifests, smoke checks, recovery
-instructions and changelog. Study content and worksheet generation remain
+instructions and changelog. Additional subject templates remain
 future work.
 
 ## File map

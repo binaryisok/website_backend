@@ -48,8 +48,11 @@ POST /v1/jobs requires an access token and an Idempotency-Key. Retry with
 the same body and key to retrieve the current job. A changed body returns
 409. GET /v1/jobs/{id} is scoped to the submitting account. The queue lives
 in the backend database. Workers call claim and finish in src/queue.ts.
-An expired lease permits redelivery. No generation worker ships in M2,
-so submitted jobs remain queued until a consumer runs.
+An expired lease permits redelivery. The built-in worker runs even without external services.
+Poll until succeeded or failed. Success includes `result.topic` and
+`result.questions` with one prompt per requested question. Electrostatics,
+optics and quadratic equations include numerical answers. Other topics use
+open-ended study prompts without an answer key.
 
 ## Data retention
 

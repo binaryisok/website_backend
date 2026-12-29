@@ -1,3 +1,4 @@
+import { worksheet } from "./worksheet.js";
 import { runJob, type Authenticated } from "../clients/jobs.js";
 import type { Pool } from "pg";
 import type { Service } from "../clients/services.js";
@@ -8,6 +9,7 @@ export type Services = {
 };
 export async function processOne(pool: Pool, { llm, pdf }: Services) {
 	const lease = await claim(pool, 210, [
+		"worksheet",
 		...(llm ? ["evaluation"] : []),
 		...(pdf ? ["pdf"] : []),
 	]);
@@ -15,7 +17,8 @@ export async function processOne(pool: Pool, { llm, pdf }: Services) {
 	const { request, id } = lease;
 	let output: object;
 	try {
-		if (request.kind === "evaluation" && llm) {
+		if (request.kind === "worksheet") output = worksheet(request);
+		else if (request.kind === "evaluation" && llm) {
 			const { feedback } = await runJob(
 				{ ...llm, owner: lease.account_id },
 				id,
@@ -62,7 +65,7 @@ export function worker(pool: Pool, services: Services) {
 				if (!stopped) timer = setTimeout(run, busy ? 0 : 500);
 			});
 	}
-	if (services.llm || services.pdf) run();
+	run();
 	return async () => {
 		stopped = true;
 		clearTimeout(timer);

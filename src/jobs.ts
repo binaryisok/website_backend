@@ -1,3 +1,4 @@
+import { worksheetSchema } from "./workers/worksheet.js";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { authenticate } from "./auth.js";
@@ -136,7 +137,10 @@ export async function jobs(app: FastifyInstance, pool: Pool) {
 		const resultField = category === "pdf" ? "pdf_base64" : "feedback";
 		const response =
 			category === "worksheet"
-				? schema
+				? {
+						...schema,
+						properties: { ...schema.properties, result: worksheetSchema },
+					}
 				: {
 						...schema,
 						properties: {

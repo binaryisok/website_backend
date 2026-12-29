@@ -35,7 +35,14 @@ const submit = () =>
 	);
 const job = await submit();
 assert.equal((await submit()).id, job.id);
-assert.equal((await request("jobs/" + job.id, 200)).id, job.id);
+let status;
+do {
+ await new Promise(resolve => setTimeout(resolve, 100));
+ status = await request("jobs/" + job.id, 200);
+} while (["queued","running"].includes(status.status));
+assert.equal(status.id, job.id);
+assert.equal(status.status, "succeeded");
+assert.equal(status.result.questions.length, 2);
 const ws = new WebSocket(new URL("tutor", base));
 await once(ws, "open");
 const conversation_id = crypto.randomUUID();
