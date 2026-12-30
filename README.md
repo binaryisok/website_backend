@@ -300,6 +300,27 @@ new free tutor turns and grading submissions. Replays incur no new charge.
 The orchestrator enforces final reservations across concurrent callers.
 A failed usage read returns 503 and blocks new free model work.
 
+#### Quota headers
+
+Every response to an operation with bearer security carries the signed-in
+account's plan quota once the access token is accepted, so clients can show
+remaining usage without calling GET `/v1/usage`. That includes error
+responses after authentication, such as 404 and 429, but not 401.
+Unauthenticated operations such as login and refresh do not send them.
+
+| Header | Value |
+| --- | --- |
+| `X-Quota-Plan` | `free` or `pro`, read from the accounts table |
+| `X-Quota-Tutor-Turns-Limit` | daily tutor turn limit for the plan (20 free, 200 pro) |
+| `X-Quota-Tutor-Turns-Remaining` | turns left today after this request, never below 0 |
+| `X-Quota-Tutor-Turns-Reset` | next midnight UTC in Unix seconds |
+
+The values are read after the handler runs, so a response reflects the
+request's own admitted turn. They are advisory: if the read fails, the
+response is sent without them. openapi.json defines them under
+`components.headers`. Minute model budgets stay in GET `/v1/usage`, because
+they come from llm_orchestration and are not read on every request.
+
 #### Usage ledger export
 
 GET `/v1/usage/ledger` (`exportUsageLedger`) downloads the signed-in

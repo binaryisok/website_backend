@@ -6,6 +6,39 @@
     "description": "Send an optional lowercase UUID in X-Request-Id. Responses echo valid IDs or supply a generated UUID. An optional W3C traceparent (with tracestate) is continued on the internal calls a request or job makes; an invalid one starts a new trace. Job artifacts, transcripts and tutor audio expire after the configured retention period (90 days by default). Chat text stays until deletion."
   },
   "components": {
+    "headers": {
+      "X-Quota-Plan": {
+        "description": "Plan of the signed-in account, read from the accounts table. The X-Quota headers are sent on responses to bearer operations once the access token is accepted, and are absent on 401.",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "free",
+            "pro"
+          ]
+        }
+      },
+      "X-Quota-Tutor-Turns-Limit": {
+        "description": "Daily tutor turn limit for the plan (text and voice).",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "X-Quota-Tutor-Turns-Remaining": {
+        "description": "Tutor turns left today after this request, never below zero.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "X-Quota-Tutor-Turns-Reset": {
+        "description": "Next midnight UTC in Unix seconds, when the daily tutor turn count resets.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "securitySchemes": {
       "bearerAuth": {
         "type": "http",
@@ -892,6 +925,18 @@
                     "no-store"
                   ]
                 }
+              },
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             },
             "content": {
@@ -1294,6 +1339,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -1303,6 +1362,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -1853,7 +1926,21 @@
         ],
         "responses": {
           "204": {
-            "description": "Default Response"
+            "description": "Default Response",
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
           },
           "4XX": {
             "description": "Default Response",
@@ -1862,6 +1949,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -1872,6 +1973,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -2059,6 +2174,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "429": {
@@ -2068,6 +2197,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -2079,6 +2222,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -2088,6 +2245,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -2196,7 +2367,21 @@
         ],
         "responses": {
           "204": {
-            "description": "Default Response"
+            "description": "Default Response",
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
           },
           "401": {
             "description": "Default Response",
@@ -2216,6 +2401,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "429": {
@@ -2225,6 +2424,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -2236,6 +2449,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -2245,6 +2472,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -2310,6 +2551,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "400": {
@@ -2319,6 +2574,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -2340,6 +2609,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "429": {
@@ -2349,6 +2632,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -2360,6 +2657,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -2369,6 +2680,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -2680,6 +3005,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -2690,6 +3029,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -2699,6 +3052,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -2714,7 +3081,21 @@
         ],
         "responses": {
           "204": {
-            "description": "Default Response"
+            "description": "Default Response",
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
           },
           "4XX": {
             "description": "Default Response",
@@ -2723,6 +3104,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -2733,6 +3128,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -2840,6 +3249,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -2850,6 +3273,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -2859,6 +3296,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -2964,6 +3415,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -2974,6 +3439,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -2983,6 +3462,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -3122,6 +3615,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -3132,6 +3639,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -3141,6 +3662,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -3224,6 +3759,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -3234,6 +3783,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -3243,6 +3806,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -3267,7 +3844,21 @@
         ],
         "responses": {
           "204": {
-            "description": "Default Response"
+            "description": "Default Response",
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
           },
           "4XX": {
             "description": "Default Response",
@@ -3276,6 +3867,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -3286,6 +3891,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -3447,6 +4066,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -3457,6 +4090,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -3466,6 +4113,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -3536,6 +4197,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "401": {
@@ -3556,6 +4231,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "404": {
@@ -3565,6 +4254,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -3576,6 +4279,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "413": {
@@ -3585,6 +4302,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -3596,6 +4327,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "502": {
@@ -3605,6 +4350,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -3616,6 +4375,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -3626,6 +4399,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -3635,6 +4422,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -3680,6 +4481,20 @@
                   "format": "binary"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "401": {
@@ -3700,6 +4515,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -3710,6 +4539,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -3719,6 +4562,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -3829,6 +4686,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "401": {
@@ -3849,6 +4720,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -3859,6 +4744,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -3868,6 +4767,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -3902,6 +4815,18 @@
                     "private, no-store"
                   ]
                 }
+              },
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             },
             "content": {
@@ -3931,6 +4856,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -3940,6 +4879,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -4081,6 +5034,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "400": {
@@ -4090,6 +5057,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -4111,6 +5092,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -4120,6 +5115,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -4343,6 +5352,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "400": {
@@ -4352,6 +5375,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -4373,6 +5410,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -4383,6 +5434,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -4392,6 +5457,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -4526,6 +5605,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "400": {
@@ -4535,6 +5628,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -4556,6 +5663,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "404": {
@@ -4565,6 +5686,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -4576,6 +5711,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -4585,6 +5734,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -4777,6 +5940,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "400": {
@@ -4786,6 +5963,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -4807,6 +5998,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -4817,6 +6022,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -4826,6 +6045,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -4956,6 +6189,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "400": {
@@ -4965,6 +6212,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -4986,6 +6247,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "404": {
@@ -4995,6 +6270,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -5006,6 +6295,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -5015,6 +6318,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -5282,6 +6599,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "400": {
@@ -5291,6 +6622,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -5312,6 +6657,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -5322,6 +6681,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -5331,6 +6704,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -5428,6 +6815,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "429": {
@@ -5437,6 +6838,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -5448,6 +6863,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -5457,6 +6886,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -5495,6 +6938,18 @@
                     "Accept"
                   ]
                 }
+              },
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             },
             "content": {
@@ -5609,6 +7064,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -5618,6 +7087,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -5702,6 +7185,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "429": {
@@ -5711,6 +7208,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -5722,6 +7233,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -5731,6 +7256,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -5807,6 +7346,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -5817,6 +7370,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -5826,6 +7393,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -5910,6 +7491,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "429": {
@@ -5919,6 +7514,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           },
@@ -5930,6 +7539,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -5939,6 +7562,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }
@@ -6015,6 +7652,20 @@
                   }
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "4XX": {
@@ -6025,6 +7676,20 @@
                   "$ref": "#/components/schemas/ApiError"
                 }
               }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
             }
           },
           "5XX": {
@@ -6034,6 +7699,20 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
               }
             }
           }

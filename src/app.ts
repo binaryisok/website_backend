@@ -2,6 +2,7 @@ import { adminRoutes } from "./admin.js";
 import { analyticsRoutes } from "./analytics.js";
 import { metrics } from "./metrics.js";
 import { usageRoute } from "./usage.js";
+import { documentQuota, quota, quotaComponents } from "./quota.js";
 import { usageLedgerRoute } from "./usage-ledger.js";
 import { voiceRoutes } from "./tutor/voice.js";
 import { tutorRoutes } from "./tutor/routes.js";
@@ -73,6 +74,7 @@ export function buildApp({
 	});
 	errors(app);
 	metrics(app, pool);
+	quota(app, pool, options.limits);
 	const allowed = passwordBudget();
 	app.addHook("onRequest", async (req) => {
 		if (
@@ -93,6 +95,7 @@ export function buildApp({
 		openapi: {
 			openapi: "3.1.0",
 			components: {
+				headers: quotaComponents(),
 				securitySchemes: {
 					bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
 				},
@@ -104,6 +107,10 @@ export function buildApp({
 					"Send an optional lowercase UUID in X-Request-Id. Responses echo valid IDs or supply a generated UUID. An optional W3C traceparent (with tracestate) is continued on the internal calls a request or job makes; an invalid one starts a new trace. Job artifacts, transcripts and tutor audio expire after the configured retention period (90 days by default). Chat text stays until deletion.",
 			},
 		},
+		transformObject: (document) =>
+			"openapiObject" in document
+				? documentQuota(document.openapiObject)
+				: document.swaggerObject,
 		refResolver: {
 			buildLocalReference(json, _base, _fragment, i) {
 				return String(json.$id ?? i);
