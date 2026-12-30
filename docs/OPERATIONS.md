@@ -18,8 +18,8 @@ All under github.com/binaryisok, public. CI green on main at these heads:
 | codex-main | m_agrgwnusyjunlopkwvvr3tauvu | website_backend + website_frontend clones, kiro-cli, loop |
 | codex-rahulraja | m_agrgwn57ipdzkz6uzhg5fj65cq | 5thbrain-android + website_frontend clones, kiro-cli, loop, Android SDK |
 
-Access: Instabox REST, X-API-Key per box. `exec`: POST /v1/machines/<id>/exec {"cmd","timeoutSeconds"}.
-Files: GET /v1/machines/<id>/files?path=... returns JSON with a `content` field; write with
+Access: Instabox REST, X-API-Key per box. `exec`: POST v1/machines/<id>/exec {"cmd","timeoutSeconds"}.
+Files: GET v1/machines/<id>/files?path=... returns JSON with a `content` field; write with
 PUT ?path=&mode= with the raw body. Never paste a secret into an exec command line.
 
 ## Vault items (read the password file, never echo it)
