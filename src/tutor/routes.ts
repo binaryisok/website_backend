@@ -7,6 +7,7 @@ import { authenticate } from "../auth.js";
 import { fault } from "../errors.js";
 import { path, protocol, maxFrame } from "./v2.js";
 import { createSession, findSession } from "./v2-store.js";
+import { resumeWindow } from "./v2-replay.js";
 import {
 	cursor,
 	decodeKeyset,
@@ -108,7 +109,7 @@ export function tutorRoutes(app: FastifyInstance, pool: Pool) {
 				heartbeat_interval_ms: 20000,
 				auth_timeout_ms: 5000,
 				max_frame_bytes: maxFrame,
-				resume_window_ms: 600000,
+				resume_window_ms: resumeWindow,
 			};
 		},
 	);

@@ -6,10 +6,11 @@ import { requestId } from "../request-id.js";
 import { traceContext } from "../trace-context.js";
 import type { Options } from "./session.js";
 import { parse, type Turn } from "./protocol.js";
-import { reserve, history } from "./persistence.js";
+import { reserve } from "./persistence.js";
 import { findSession, createSession, setVoice } from "./v2-store.js";
 import { AudioBuffer, validate, type Input } from "./v2-input.js";
 import { streamTurn } from "./v2-turn.js";
+import { covered, Feed, replay, Sessions } from "./v2-replay.js";
 import {
 	after,
 	expiryWarning,
@@ -35,6 +36,8 @@ export function frontend(app: FastifyInstance, options: Options) {
 	});
 	const live = new Map<string, () => void>();
 	const pending = new Map<string, Promise<void>>();
+	// Turn events go to whichever socket holds the session now.
+	const sessions = new Sessions();
 	let draining = false;
 	const commandsInFlight = new Set<Promise<void>>();
 	wss.on("headers", (headers, req) =>
@@ -86,6 +89,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 				queued = 0,
 				bytes = new AudioBuffer();
 			let chain = Promise.resolve();
+			let detach = () => {};
 			let interval = Date.now(),
 				commands = 0,
 				chunks = 0;
@@ -175,6 +179,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 				for (const timer of [deadline, idle, warning, expiry])
 					clearTimeout(timer);
 				if (live.get(id) === replace) live.delete(id);
+				detach();
 			});
 			async function handle(raw: string) {
 				let data: unknown;
@@ -273,12 +278,18 @@ export function frontend(app: FastifyInstance, options: Options) {
 							"session_revoked",
 						);
 					}, every);
-					const last = session.last_event_id;
-					let cursor = frame.last_event_id ?? last;
+					// Hold live events from here, then read the position, so every
+					// later event is either replayed or delivered, once.
+					detach();
+					const feed = new Feed(send);
+					detach = sessions.attach(id, feed);
+					const last =
+						(await findSession(pool, id, account.id))?.last_event_id ??
+						session.last_event_id;
+					const requested = frame.last_event_id;
 					const resumed =
-						frame.last_event_id !== undefined &&
-						cursor <= last &&
-						last - cursor <= 2000;
+						requested !== undefined &&
+						(await covered(pool, id, requested, last));
 					send({
 						type: "auth_ok",
 						connection_id,
@@ -289,39 +300,22 @@ export function frontend(app: FastifyInstance, options: Options) {
 						heartbeat_interval_ms: 20000,
 						voice_mode: session.voice_mode ?? false,
 					});
-					if (!resumed && frame.last_event_id !== undefined) {
+					if (!resumed && requested !== undefined)
 						error("bad_request", undefined, "resume_unavailable");
-						cursor = last;
-					}
-					async function replay(end: number) {
-						let count = 0;
-						while (cursor < end && ws.readyState === WebSocket.OPEN) {
-							const rows = await history(pool, id, cursor, end);
-							if (!rows.length) break;
-							for (const { response } of rows) {
-								cursor = response.event_id;
-								if (
-									response.type === "failed" ||
-									response.type === "audio_chunk"
-								)
-									continue;
-								send(response);
-								count++;
-							}
-						}
-						cursor = end;
-						return count;
-					}
+					const replayed = await replay(
+						pool,
+						id,
+						resumed ? requested : last,
+						last,
+						send,
+						() => ws.readyState === WebSocket.OPEN,
+					);
 					if (resumed)
-						send({
-							type: "resume_complete",
-							replayed: await replay(last),
-							last_event_id: last,
-						});
-					// An interrupted transport does not cancel the accepted upstream request.
+						send({ type: "resume_complete", replayed, last_event_id: last });
+					feed.live(last);
+					// An interrupted transport does not cancel the accepted upstream
+					// request; its events reach this socket live. Later commands wait.
 					await pending.get(id);
-					const current = await findSession(pool, id, account.id);
-					if (current) await replay(current.last_event_id);
 					return;
 				}
 				if (live.get(id) !== replace) return;
@@ -348,7 +342,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 						return error("idempotency_key_reused", undefined, undefined, key);
 					if (result === "duplicate") return ack("duplicate");
 					ack("accepted");
-					send(result);
+					sessions.publish(id, result);
 					return;
 				}
 				if (!llm)
@@ -405,6 +399,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 						key,
 					);
 				ack("accepted");
+				const session = id;
 				const work = streamTurn(
 					pool,
 					llm,
@@ -414,7 +409,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 					utterance,
 					request_id,
 					AbortSignal.timeout(120000),
-					send,
+					(event) => sessions.publish(session, event),
 					trace,
 				);
 				pending.set(id, work);

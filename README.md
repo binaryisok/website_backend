@@ -95,8 +95,11 @@ locally and keep the token out of the URL.
 ```
 
 Save the session_id from auth_ok. On reconnect include it and the highest
-processed last_event_id in auth. Resume replays up to 2,000 event positions,
-skipping audio chunks. A larger gap or future cursor yields resume_unavailable.
+processed last_event_id in auth. Resume replays up to 2,000 event positions
+missed within the 10 minute resume window (resume_window_ms), skipping audio
+chunks, then sends resume_complete. A reply still streaming when the socket
+dropped continues live on the new socket. A larger gap, a first missed event
+older than the window or a future cursor yields resume_unavailable.
 Backfill via `GET /v1/tutor/sessions/{session_id}/messages?after_event_id=0`.
 Use the returned next_cursor as cursor for subsequent pages.
 Both list operations take limit from 1 to 100 (default 20) and return
