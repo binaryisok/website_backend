@@ -156,8 +156,13 @@ that cursor in ascending order. Save the largest event_id processed.
 Send text or voice (base64 mono signed 16-bit little-endian PCM at 16 kHz) with a unique client_message_id per
 conversation. Use one outstanding turn at a time. Retry BUSY with the same
 payload. A completed retry returns the original terminal event and ID.
-Resume to recover missed transcript, delta and audio chunks. Output PCM
-uses 24 kHz. A done or failed event ends each turn.
+Resume to recover missed transcript, delta and audio chunks. An accepted
+turn keeps running when its socket drops, for up to 120 seconds. Reconnect
+to the same API process with the cursor: events stored while away are
+replayed after ready, then the rest of the reply arrives live, each event
+once and in order. Every socket open on a conversation receives its live
+events. Shutdown stops such a turn after the drain grace and records it as
+failed. Output PCM uses 24 kHz. A done or failed event ends each turn.
 Changed payloads conflict. The gateway checks live sessions and plans per
 turn. Each new turn counts once, including upstream failures, toward a
 daily UTC quota of 20 free or 200 pro turns. A lost upstream produces a

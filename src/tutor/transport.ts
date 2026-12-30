@@ -4,6 +4,7 @@ import { traceContext } from "../trace-context.js";
 import type { FastifyInstance } from "fastify";
 import { WebSocketServer, WebSocket } from "ws";
 import { session, type Options } from "./session.js";
+import { Conversations } from "./resume.js";
 export function gateway(app: FastifyInstance, options: Options) {
 	frontend(app, options);
 	const sockets = new WebSocketServer({ noServer: true, maxPayload: 2600000 });
@@ -14,6 +15,9 @@ export function gateway(app: FastifyInstance, options: Options) {
 	});
 	const pending = new Set<Promise<void>>();
 	let draining = false;
+	// Turns outlive their socket; shutdown stops them after the drain grace.
+	const conversations = new Conversations();
+	const shutdown = new AbortController();
 	app.get(
 		"/v1/tutor",
 		{
@@ -78,6 +82,7 @@ export function gateway(app: FastifyInstance, options: Options) {
 				controller.signal,
 				request_id,
 				trace,
+				{ conversations, shutdown: shutdown.signal },
 			);
 			let chain = Promise.resolve(),
 				queued = 0;
@@ -104,6 +109,7 @@ export function gateway(app: FastifyInstance, options: Options) {
 		for (const ws of sockets.clients)
 			ws.send(JSON.stringify({ type: "drain" }));
 		const timer = setTimeout(() => {
+			shutdown.abort();
 			for (const ws of sockets.clients) ws.terminate();
 		}, 3000);
 		await Promise.all(pending);
