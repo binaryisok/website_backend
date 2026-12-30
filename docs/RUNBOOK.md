@@ -476,7 +476,8 @@ them with `"log":"audit"`. Each line follows
 `request_id` with the request log line, or with the purge run's line for
 `account.purged`. The audited events are:
 
-- `account.export` (signed-in or credential export). The line is written
+- `account.export` (signed-in or credential export, or a download of a
+  stored export from GET /v1/account/exports/{id}). The line is written
   when the stream ends: `succeeded`, `failed` if the query fails or the
   client disconnects first, or `rejected` for the 409 credential export.
 - `account.deletion_requested` with `sessions_revoked`. The outcome is

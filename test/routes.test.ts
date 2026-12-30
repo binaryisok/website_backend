@@ -284,6 +284,19 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	assert(!JSON.stringify(data).includes("refresh_id"));
 	assert.equal(data.account.email, owner.email);
 	assert(!JSON.stringify(data).includes("password"));
+	const stored = await run("post", "/v1/account/exports", 201, {
+		token,
+		key: "routes-export",
+	});
+	const file = await run("get", "/v1/account/exports/{id}", 200, {
+		token,
+		id: stored.id,
+	});
+	assert.deepEqual(file, data);
+	await run("get", "/v1/account/exports/{id}", 404, {
+		token: other,
+		id: stored.id,
+	});
 	await run("delete", "/v1/account", 204, { token });
 	await run("get", "/v1/auth/me", 401, { token });
 	await pool.query(
@@ -333,6 +346,7 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		"tutor_turns",
 		"tutor_conversations",
 		"jobs",
+		"account_exports",
 	]) {
 		assert.equal(
 			(await pool.query(`SELECT FROM ${table} WHERE account_id=$1`, [ownerId]))
@@ -344,10 +358,10 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 	const audit = await pool.query(
 		"SELECT rows_removed,objects_removed FROM deletion_audit",
 	);
-	// 13 domain rows plus 5 undelivered outbox rows: registered, the
-	// verification email, two deletion requests and one restore. The purge
-	// then queues account.deleted.
-	assert.deepEqual(audit.rows, [{ rows_removed: "18", objects_removed: "0" }]);
+	// 13 domain rows, the stored export and 5 undelivered outbox rows:
+	// registered, the verification email, two deletion requests and one
+	// restore. The purge then queues account.deleted.
+	assert.deepEqual(audit.rows, [{ rows_removed: "19", objects_removed: "0" }]);
 	assert.deepEqual(
 		(
 			await pool.query(

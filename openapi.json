@@ -4900,6 +4900,825 @@
         }
       }
     },
+    "/v1/account/exports": {
+      "post": {
+        "operationId": "createAccountExport",
+        "description": "Store a snapshot of the signed-in account (the GET /v1/account/export document) for 24 hours and return its size and SHA-256. 201 when this request built it, 200 when the account already has an unexpired export for this Idempotency-Key, so a retry after a failure or lost response never builds a second one. A failed build stores nothing and the next retry builds it. At most 3 unexpired exports per account (429). Download with GET /v1/account/exports/{id}.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "size",
+                    "sha256",
+                    "created_at",
+                    "expires_at"
+                  ],
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "size": {
+                      "minimum": 1,
+                      "description": "Snapshot length in bytes",
+                      "type": "integer"
+                    },
+                    "sha256": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "description": "Hex SHA-256 of the snapshot bytes, also the ETag value",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          },
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "size",
+                    "sha256",
+                    "created_at",
+                    "expires_at"
+                  ],
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "size": {
+                      "minimum": 1,
+                      "description": "Snapshot length in bytes",
+                      "type": "integer"
+                    },
+                    "sha256": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "description": "Hex SHA-256 of the snapshot bytes, also the ETag value",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/exports/{id}": {
+      "get": {
+        "operationId": "downloadAccountExport",
+        "description": "Download a stored export as an account.json attachment. The ETag is the quoted SHA-256 and Accept-Ranges is bytes. Send Range: bytes=N- (with If-Range set to the ETag) to resume a broken download from byte N and get 206 with Content-Range. A malformed, multiple or unsatisfiable range, or an If-Range that does not match, returns the whole snapshot (200). 404 for an unknown, expired or another account's export. Each download writes an account.export audit line when it ends.",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private account.json download. Excludes authentication secrets and internal worker state.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "attachment; filename=\"account.json\""
+                  ]
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              },
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Private account.json download. Excludes authentication secrets and internal worker state.",
+                  "type": "object",
+                  "required": [
+                    "account",
+                    "sessions",
+                    "jobs",
+                    "render_references",
+                    "conversations",
+                    "turns",
+                    "events",
+                    "usage",
+                    "analytics"
+                  ],
+                  "properties": {
+                    "account": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "email",
+                        "email_verified_at",
+                        "pending_email",
+                        "role",
+                        "plan",
+                        "pending_deletion",
+                        "deletion_requested_at",
+                        "age_attested_at",
+                        "client_surface"
+                      ],
+                      "properties": {
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "email": {
+                          "type": "string"
+                        },
+                        "email_verified_at": {
+                          "anyOf": [
+                            {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "pending_email": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "role": {
+                          "type": "string"
+                        },
+                        "plan": {
+                          "type": "string"
+                        },
+                        "pending_deletion": {
+                          "type": "boolean"
+                        },
+                        "deletion_requested_at": {
+                          "anyOf": [
+                            {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "age_attested_at": {
+                          "anyOf": [
+                            {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "client_surface": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "sessions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "expires_at"
+                        ],
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "expires_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "idempotency_key",
+                          "request",
+                          "status",
+                          "result",
+                          "created_at"
+                        ],
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "idempotency_key": {
+                            "type": "string"
+                          },
+                          "request": {
+                            "type": "object",
+                            "properties": {}
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "result": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "render_references": {
+                      "description": "PDF jobs keyed by jobs[].id. Completed files are in the corresponding job result.pdf_base64.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "job_id",
+                          "status",
+                          "created_at"
+                        ],
+                        "properties": {
+                          "job_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "conversations": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "last_event_id",
+                          "protocol",
+                          "voice_mode",
+                          "created_at",
+                          "updated_at",
+                          "title",
+                          "mode"
+                        ],
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "last_event_id": {
+                            "type": "integer"
+                          },
+                          "protocol": {
+                            "type": "integer"
+                          },
+                          "voice_mode": {
+                            "type": "boolean"
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "updated_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "mode": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "turns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "conversation_id",
+                          "client_message_id",
+                          "started_at",
+                          "event_id",
+                          "response",
+                          "user_message"
+                        ],
+                        "properties": {
+                          "conversation_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "client_message_id": {
+                            "type": "string"
+                          },
+                          "started_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "event_id": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "response": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "user_message": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "events": {
+                      "description": "Tutor frames including transcripts and output audio, in event order per conversation.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "conversation_id",
+                          "event_id",
+                          "response",
+                          "created_at"
+                        ],
+                        "properties": {
+                          "conversation_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "event_id": {
+                            "type": "integer"
+                          },
+                          "response": {
+                            "type": "object",
+                            "properties": {}
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "usage": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "day",
+                          "turns"
+                        ],
+                        "properties": {
+                          "day": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "turns": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "analytics": {
+                      "description": "Product events, oldest first.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "subject_id",
+                          "outcome",
+                          "created_at"
+                        ],
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "subject_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "created_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested byte range of the snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "description": "Snapshot bytes"
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          },
+          "4XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          },
+          "5XX": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "headers": {
+              "X-Quota-Plan": {
+                "$ref": "#/components/headers/X-Quota-Plan"
+              },
+              "X-Quota-Tutor-Turns-Limit": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Limit"
+              },
+              "X-Quota-Tutor-Turns-Remaining": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Remaining"
+              },
+              "X-Quota-Tutor-Turns-Reset": {
+                "$ref": "#/components/headers/X-Quota-Tutor-Turns-Reset"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/analytics/events": {
       "get": {
         "operationId": "listAnalyticsEvents",

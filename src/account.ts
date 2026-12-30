@@ -1,7 +1,7 @@
 import { snapshot } from "./export-schema.js";
 import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { transaction } from "./admission.js";
 import { fault } from "./errors.js";
 import { authenticate } from "./auth.js";
@@ -23,32 +23,38 @@ const collections = {
 		"SELECT id,name,subject_id,outcome,created_at FROM analytics_events WHERE account_id=$1 ORDER BY created_at,id",
 };
 
+// Yields the snapshot JSON in pieces. The caller holds db inside one
+// REPEATABLE READ transaction so every collection reads the same snapshot.
+export async function* snapshotChunks(db: PoolClient, id: string) {
+	const {
+		rows: [account],
+	} = await db.query(
+		"SELECT id,email,email_verified_at,pending_email,role,plan,age_attested_at,client_surface,pending_deletion,deletion_requested_at FROM accounts WHERE id=$1",
+		[id],
+	);
+	if (!account) throw Error("Account unavailable");
+	yield '{"account":' + JSON.stringify(account);
+	for (const [name, query] of Object.entries(collections)) {
+		yield ',"' + name + '":[';
+		await db.query(`DECLARE records NO SCROLL CURSOR FOR ${query}`, [id]);
+		let comma = "";
+		while (true) {
+			const { rows } = await db.query("FETCH 1 FROM records");
+			if (!rows.length) break;
+			yield comma + JSON.stringify(rows[0]);
+			comma = ",";
+		}
+		await db.query("CLOSE records");
+		yield "]";
+	}
+	yield "}";
+}
+
 async function* exportData(pool: Pool, id: string) {
 	const db = await pool.connect();
 	try {
 		await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-		const {
-			rows: [account],
-		} = await db.query(
-			"SELECT id,email,email_verified_at,pending_email,role,plan,age_attested_at,client_surface,pending_deletion,deletion_requested_at FROM accounts WHERE id=$1",
-			[id],
-		);
-		if (!account) throw Error("Account unavailable");
-		yield '{"account":' + JSON.stringify(account);
-		for (const [name, query] of Object.entries(collections)) {
-			yield ',"' + name + '":[';
-			await db.query(`DECLARE records NO SCROLL CURSOR FOR ${query}`, [id]);
-			let comma = "";
-			while (true) {
-				const { rows } = await db.query("FETCH 1 FROM records");
-				if (!rows.length) break;
-				yield comma + JSON.stringify(rows[0]);
-				comma = ",";
-			}
-			await db.query("CLOSE records");
-			yield "]";
-		}
-		yield "}";
+		yield* snapshotChunks(db, id);
 	} finally {
 		try {
 			await db.query("ROLLBACK");
@@ -60,10 +66,10 @@ async function* exportData(pool: Pool, id: string) {
 
 // The audit line is written once the stream ends: "succeeded" after the last
 // byte, "failed" when the query fails or the client disconnects first.
-async function* audited(
+export async function* audited(
 	pool: Pool,
 	request: FastifyRequest,
-	source: AsyncIterable<string>,
+	source: AsyncIterable<string | Buffer>,
 ) {
 	let outcome: "succeeded" | "failed" = "failed";
 	try {

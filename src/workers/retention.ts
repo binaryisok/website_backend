@@ -49,6 +49,9 @@ export async function purgeArtifacts(
  ), expired_tokens AS (
    DELETE FROM email_tokens WHERE expires_at<now()
    RETURNING 'email_token' AS kind
+ ), expired_exports AS (
+   DELETE FROM account_exports WHERE expires_at<now()
+   RETURNING 'account_export' AS kind
  ), expired_email_changes AS (
    UPDATE accounts SET pending_email=NULL,pending_email_requested_at=NULL
    WHERE pending_email_requested_at<now()-make_interval(secs=>$2)
@@ -59,6 +62,7 @@ export async function purgeArtifacts(
      UNION ALL SELECT kind FROM expired_analytics
      UNION ALL SELECT kind FROM expired_notifications
      UNION ALL SELECT kind FROM expired_tokens
+     UNION ALL SELECT kind FROM expired_exports
      UNION ALL SELECT kind FROM expired_email_changes
    ) deleted GROUP BY kind
  )

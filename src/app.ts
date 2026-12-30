@@ -1,3 +1,4 @@
+import { accountExportRoutes } from "./account-exports.js";
 import { adminRoutes } from "./admin.js";
 import { adminJobRoutes } from "./admin-jobs.js";
 import { analyticsRoutes } from "./analytics.js";
@@ -127,6 +128,7 @@ export function buildApp({
 		gateway(api, { pool, access, ...options });
 		usageRoute(api, { pool, ...options });
 		usageLedgerRoute(api, pool);
+		accountExportRoutes(api, pool);
 		analyticsRoutes(api, pool);
 		adminRoutes(api, pool);
 		adminJobRoutes(api, pool);

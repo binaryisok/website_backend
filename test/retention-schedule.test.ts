@@ -14,7 +14,7 @@ const expiring = [
 	"notification_outbox",
 	"tutor_events",
 ];
-const shortLived = ["email_tokens"];
+const shortLived = ["account_exports", "email_tokens"];
 const kept = [
 	"accounts",
 	"audit_log",
@@ -182,6 +182,10 @@ test("the scheduled purge worker keeps every store for 90 days and removes it af
 			[randomBytes(32), account, `${account}@example.org`],
 		);
 		await pool.query(
+			"INSERT INTO account_exports(account_id,idempotency_key,body,sha256) VALUES($1,$2,$3,$4)",
+			[account, randomUUID(), Buffer.from("{}"), randomBytes(32)],
+		);
+		await pool.query(
 			"INSERT INTO tutor_usage VALUES($1,now()::date,1) ON CONFLICT DO NOTHING",
 			[account],
 		);
@@ -294,16 +298,18 @@ test("the scheduled purge worker keeps every store for 90 days and removes it af
 	const recent = await seed();
 	const keptBefore = await keptRows();
 
-	// 89 days 23 hours: only the short-lived email tokens and pending email go.
+	// 89 days 23 hours: only the short-lived email tokens, stored exports and
+	// pending email go.
 	await shift(89, 23);
 	await tick(2);
 	assert.deepEqual((await audits())[1], {
 		retention_days: 90,
-		counts: { email_token: 2, pending_email: 1 },
+		counts: { account_export: 2, email_token: 2, pending_email: 1 },
 	});
 	assert.deepEqual(await remaining(old), full);
 	assert.deepEqual(await remaining(recent), full);
 	assert.equal((await pool.query("SELECT FROM email_tokens")).rowCount, 0);
+	assert.equal((await pool.query("SELECT FROM account_exports")).rowCount, 0);
 	assert.equal(
 		(await pool.query("SELECT FROM accounts WHERE pending_email IS NOT NULL"))
 			.rowCount,
@@ -342,7 +348,10 @@ test("the scheduled purge worker keeps every store for 90 days and removes it af
 	await tick(5);
 	assert.deepEqual(await audits(), [
 		{ retention_days: 90, counts: {} },
-		{ retention_days: 90, counts: { email_token: 2, pending_email: 1 } },
+		{
+			retention_days: 90,
+			counts: { account_export: 2, email_token: 2, pending_email: 1 },
+		},
 		{ retention_days: 90, counts: expired },
 		{ retention_days: 90, counts: expired },
 	]);

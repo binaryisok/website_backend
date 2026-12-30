@@ -39,6 +39,19 @@ profile as a no-store `account.json` attachment. The snapshot contains
 `usage`, `analytics` events, and `jobs` with requests and results. Match `render_references[].job_id`
 to `jobs[].id` for render inputs and completed `result.pdf_base64` data.
 Passwords, token material, fingerprints and worker leases are excluded.
+
+A download that breaks part way can resume. POST /v1/account/exports with an
+`Idempotency-Key` header builds the same snapshot once and stores its bytes
+for 24 hours (201 with `id`, `size`, `sha256`, `created_at`, `expires_at`).
+Retrying with the same key returns that export (200) instead of building a
+second one; a build that fails stores nothing, so the retry builds it.
+GET /v1/account/exports/{id} serves the stored bytes with `ETag` (the quoted
+SHA-256) and `Accept-Ranges: bytes`. Send `Range: bytes=N-` with `If-Range`
+set to the ETag to get the rest from byte N (206 with `Content-Range`).
+Malformed, multiple or unsatisfiable ranges and a stale `If-Range` return the
+whole file. An account may hold 3 unexpired exports (429 after that). Expired
+copies are deleted by the retention run, and the 30-day purge erases them
+with the account. Each download writes an `account.export` audit line.
 DELETE /v1/account
 immediately signs out all sessions and schedules deletion in 30 days.
 Both require a user access token. During the grace period POST
