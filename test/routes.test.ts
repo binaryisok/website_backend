@@ -217,9 +217,21 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		await run("get", path, 401, { id: peerId });
 		await run("get", path, 403, { token, id: peerId });
 	}
+	// ADM-2 job inspect and actions: the account ID names no job, so 404.
+	const jobOperations = [
+		["get", "/v1/admin/jobs/{id}"],
+		["post", "/v1/admin/jobs/{id}/retry"],
+		["post", "/v1/admin/jobs/{id}/cancel"],
+	] as const;
+	for (const [method, path] of jobOperations) {
+		await run(method, path, 401, { id: peerId });
+		await run(method, path, 403, { token, id: peerId });
+	}
 	await pool.query("UPDATE accounts SET role='admin' WHERE id=$1", [peerId]);
 	for (const path of admin)
 		await run("get", path, 200, { token: other, id: peerId });
+	for (const [method, path] of jobOperations)
+		await run(method, path, 404, { token: other, id: peerId });
 	await pool.query("UPDATE accounts SET role='student' WHERE id=$1", [peerId]);
 	await run("get", "/v1/account/export", 401);
 	await run("delete", "/v1/account", 401);

@@ -49,7 +49,13 @@ test("the audit_log CHECKs list the events and outcomes the code writes", () => 
 				.exec(migration)?.[1]
 				.matchAll(/'([^']+)'/g) ?? []),
 		].map((match) => match[1]);
-	assert.deepEqual(list("event"), [...auditEvents]);
+	assert.deepEqual(list("event"), [...auditEvents].slice(0, 5));
+	// Migration 019 replaces the event CHECK with the admin job actions added.
+	const latest = /event IN \(([^)]*)\)/
+		.exec(readFileSync("migrations/019_admin_job_operations.sql", "utf8"))?.[1]
+		.match(/'[^']+'/g)
+		?.map((value) => value.slice(1, -1));
+	assert.deepEqual(latest, [...auditEvents]);
 	assert.deepEqual(list("outcome"), [...auditOutcomes]);
 	const operation = spec.paths[path].get;
 	assert.deepEqual(

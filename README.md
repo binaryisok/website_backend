@@ -208,9 +208,22 @@ properties. The reasons are a closed list:
 | `lease_expired` | The worker stopped holding the lease before it finished. | Yes |
 | `upstream_failed` | The grader or renderer reported the job as failed. It replays that answer for the same Idempotency-Key. | No |
 | `invalid_output` | The result failed validation, for example empty feedback or bytes that are not a PDF. | No |
+| `cancelled` | An admin cancelled the job with POST /v1/admin/jobs/{id}/cancel. The worker never writes it. | No |
 
 The `job.failed` notification and the analytics `finished` event are written
 once, when the job is dead-lettered. Retries write neither.
+
+Admins inspect one job with GET /v1/admin/jobs/{id}, requeue a failed job
+under the same job ID with POST /v1/admin/jobs/{id}/retry (fresh attempt
+budget, `failure_reason` cleared, the owner's admission limit not checked)
+and cancel a queued or running job with POST /v1/admin/jobs/{id}/cancel.
+A cancel removes the queue row, so the job stops counting against the
+owner's active job limit and a worker still holding the lease can no longer
+finish, fail or checkpoint it. The cancel writes the `job.failed`
+notification and the `finished` event like a dead letter. A job that
+finishes again after a retry writes them again. Repeating either action is
+safe: it returns the job unchanged. Retrying a succeeded job, or cancelling
+a job that has finished for another reason, returns 409.
 
 ### Downstream contract expected by this backend
 

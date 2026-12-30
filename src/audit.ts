@@ -1,7 +1,8 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 
-// Structured audit lines for account deletion, account export and admin reads.
+// Structured audit lines for account deletion, account export, admin reads
+// and admin job actions.
 // Each line is one JSON object on stdout with "log":"audit", validated by
 // contracts/audit/event.json, and the same fields as one audit_log row
 // (migrations/015_audit_log.sql) read by GET /v1/admin/audit. Lines carry
@@ -13,6 +14,8 @@ export const auditEvents = [
 	"account.restored",
 	"account.purged",
 	"admin.read",
+	"admin.job_retried",
+	"admin.job_cancelled",
 ] as const;
 export const auditOutcomes = [
 	"succeeded",
@@ -97,8 +100,26 @@ export function auditSelf(
 declare module "fastify" {
 	interface FastifyRequest {
 		auditItems?: number;
+		// Set by routes whose id path parameter is not an account.
+		auditTarget?: string | null;
+		auditJob?: AuditJob;
 	}
 }
+
+// What an admin job action found and did, set by the route handler.
+export type AuditJob = {
+	account_id: string;
+	kind: string;
+	previous_status: string;
+	previous_failure_reason: string | null;
+	failures: number;
+	changed: boolean;
+};
+
+const uuidPattern =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const asUuid = (value: unknown) =>
+	typeof value === "string" && uuidPattern.test(value) ? value : null;
 
 function outcomeOf(status: number): AuditEvent["outcome"] {
 	if (status < 400) return "succeeded";
@@ -109,12 +130,17 @@ function outcomeOf(status: number): AuditEvent["outcome"] {
 }
 
 // Route-level onResponse hook for the admin read routes. It records every
-// attempt, including 401 and 403, after the response is sent.
+// attempt, including 401 and 403, after the response is sent. With
+// idIsAccount false the id path parameter names a job: the target is the
+// job's account once found, and the job ID goes into the details.
 export const auditAdminRead =
-	(pool: Pool) => async (request: FastifyRequest, reply: FastifyReply) => {
+	(pool: Pool, idIsAccount = true) =>
+	async (request: FastifyRequest, reply: FastifyReply) => {
 		const params = (request.params ?? {}) as Record<string, unknown>;
 		const query = (request.query ?? {}) as Record<string, unknown>;
-		const target = params.id ?? query.account_id ?? query.target_account_id;
+		const target = idIsAccount
+			? (params.id ?? query.account_id ?? query.target_account_id)
+			: (request.auditTarget ?? null);
 		const outcome = outcomeOf(reply.statusCode);
 		await audit(pool, {
 			event: "admin.read",
@@ -122,13 +148,7 @@ export const auditAdminRead =
 			request_id: request.id,
 			actor_type: "account",
 			actor_id: request.accountId,
-			target_account_id:
-				typeof target === "string" &&
-				/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
-					target,
-				)
-					? target
-					: null,
+			target_account_id: asUuid(target),
 			method: request.method,
 			route: request.routeOptions.url ?? null,
 			details: {
@@ -136,6 +156,38 @@ export const auditAdminRead =
 				status: reply.statusCode,
 				parameters: Object.keys(query).sort(),
 				items: outcome === "succeeded" ? (request.auditItems ?? null) : null,
+				...(idIsAccount ? {} : { job_id: asUuid(params.id) }),
+			},
+		});
+	};
+
+// Route-level onResponse hook for the admin job actions. Every attempt writes
+// one line, including 401, 403, 404 and 409. A repeated action that found
+// nothing to do is "unchanged".
+export const auditAdminJobAction =
+	(pool: Pool, event: "admin.job_retried" | "admin.job_cancelled") =>
+	async (request: FastifyRequest, reply: FastifyReply) => {
+		const params = (request.params ?? {}) as Record<string, unknown>;
+		const job = request.auditJob;
+		let outcome = outcomeOf(reply.statusCode);
+		if (outcome === "succeeded" && job && !job.changed) outcome = "unchanged";
+		await audit(pool, {
+			event,
+			outcome,
+			request_id: request.id,
+			actor_type: "account",
+			actor_id: request.accountId,
+			target_account_id: job?.account_id ?? null,
+			method: request.method,
+			route: request.routeOptions.url ?? null,
+			details: {
+				operation: request.routeOptions.schema?.operationId ?? null,
+				status: reply.statusCode,
+				job_id: asUuid(params.id),
+				kind: job?.kind ?? null,
+				previous_status: job?.previous_status ?? null,
+				previous_failure_reason: job?.previous_failure_reason ?? null,
+				failures: job?.failures ?? null,
 			},
 		});
 	};

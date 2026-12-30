@@ -30,14 +30,21 @@ test("the audit contract lists the events and outcomes the code writes", () => {
 	assert.deepEqual(schema.properties.event.enum, [...auditEvents]);
 	assert.deepEqual(schema.properties.outcome.enum, [...auditOutcomes]);
 	const spec = JSON.parse(readFileSync("openapi.json", "utf8"));
-	const admin = Object.values(spec.paths).flatMap((path) =>
-		Object.values(path as Record<string, { operationId: string }>)
-			.map((operation) => operation.operationId)
-			.filter((id) => /Admin/.test(id)),
-	);
+	const admin = (method: string) =>
+		Object.values(spec.paths).flatMap((path) =>
+			Object.entries(path as Record<string, { operationId: string }>)
+				.filter(([verb]) => verb === method)
+				.map(([, operation]) => operation.operationId)
+				.filter((id) => /Admin/.test(id)),
+		);
+	// Admin reads are GETs; the POST job actions have their own events.
 	assert.deepEqual(
 		schema.allOf[0].then.properties.details.properties.operation.enum.sort(),
-		admin.sort(),
+		admin("get").sort(),
+	);
+	assert.deepEqual(
+		schema.allOf[1].then.properties.details.properties.operation.enum.sort(),
+		admin("post").sort(),
 	);
 });
 

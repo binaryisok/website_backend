@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 import { auditAdminRead, auditEvents, auditOutcomes } from "./audit.js";
 import { requireAdmin } from "./auth.js";
 import { fault } from "./errors.js";
-import { failureReasons } from "./queue.js";
+import { jobFailureReasons } from "./queue.js";
 import {
 	cursor,
 	decodeKeyset,
@@ -56,9 +56,9 @@ const accountColumns = `a.id,a.email,a.role,a.plan,a.client_surface,a.age_attest
 
 const jobKinds = ["worksheet", "evaluation", "pdf"] as const;
 const jobStatuses = ["queued", "running", "succeeded", "failed"] as const;
-const literals = <V extends string>(values: readonly V[]) =>
+export const literals = <V extends string>(values: readonly V[]) =>
 	T.Unsafe<V>({ type: "string", enum: [...values] });
-const job = T.Object({
+export const job = T.Object({
 	id: uuid,
 	account_id: uuid,
 	kind: literals(jobKinds),
@@ -76,10 +76,15 @@ const job = T.Object({
 		description:
 			"Failed attempts: retryable worker failures plus expired leases.",
 	}),
-	failure_reason: T.Union([literals(failureReasons), T.Null()], {
-		description: "Why the worker gave up on a failed job, or null otherwise.",
+	failure_reason: T.Union([literals(jobFailureReasons), T.Null()], {
+		description:
+			"Why the worker gave up on a failed job, cancelled for an admin cancel, or null otherwise.",
 	}),
 });
+// The job fields above, read from jobs j LEFT JOIN job_queue q.
+export const jobColumns = `j.id,j.account_id,j.request->>'kind' AS kind,j.status,j.created_at,
+ q.available_at,coalesce(q.lease_id IS NOT NULL,false) AS leased,
+ coalesce(q.failures,j.failures) AS failures,j.failure_reason`;
 const jobQuery = T.Object(
 	{
 		cursor,
@@ -285,9 +290,7 @@ export function adminRoutes(app: FastifyInstance, pool: Pool) {
 			const after =
 				req.query.cursor === undefined ? null : decodeKeyset(req.query.cursor);
 			const { rows } = await pool.query(
-				`SELECT j.id,j.account_id,j.request->>'kind' AS kind,j.status,j.created_at,
- q.available_at,coalesce(q.lease_id IS NOT NULL,false) AS leased,
- coalesce(q.failures,j.failures) AS failures,j.failure_reason,
+				`SELECT ${jobColumns},
  (extract(epoch FROM j.created_at)*1000000)::bigint::text AS position
  FROM jobs j LEFT JOIN job_queue q ON q.job_id=j.id
  WHERE ($1::text IS NULL OR j.status=$1) AND ($2::text IS NULL OR j.request->>'kind'=$2)

@@ -456,6 +456,14 @@ There is no API for granting the role. Two people run
 who did it and why. Route `/v1/admin/` only through an internal ingress path.
 Every admin read, including 401 and 403 attempts, writes one audit line.
 
+The only admin writes are the job actions: GET /v1/admin/jobs/{id} inspects
+one job, POST /v1/admin/jobs/{id}/retry requeues a failed job under the same
+ID and POST /v1/admin/jobs/{id}/cancel stops a queued or running job (it
+ends as `failed` with `failure_reason` `cancelled` and frees the owner's job
+slot). To stop a runaway job, cancel it; to rerun a dead-lettered job once
+its upstream is healthy, retry it. Both are safe to repeat. Each attempt,
+including 401, 403, 404 and 409, writes one audit line.
+
 ## Audit log
 
 The backend writes audit lines to stdout next to the request logs. Select
@@ -474,7 +482,13 @@ them with `"log":"audit"`. Each line follows
   with `rows_removed`.
 - `admin.read`: operation ID, status, the names of the query parameters,
   the number of items returned, and the target account from the `id` path
-  parameter or the `account_id` or `target_account_id` filter.
+  parameter or the `account_id` or `target_account_id` filter. For
+  `getAdminJob` the target is the job's account and `job_id` names the job.
+- `admin.job_retried` and `admin.job_cancelled`: operation ID, status,
+  `job_id`, `kind`, `previous_status`, `previous_failure_reason` and
+  `failures` before the action, with the job's account as target. The
+  outcome is `unchanged` when a repeat found nothing to do and `rejected`
+  for 400, 404 and 409.
 
 Account events are only written once the caller is identified, so a wrong
 password or missing token writes none. Lines never contain emails, filter

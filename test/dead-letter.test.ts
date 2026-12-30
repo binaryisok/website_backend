@@ -14,6 +14,7 @@ import {
 	enqueue,
 	failureReasons,
 	finish,
+	jobFailureReasons,
 	jobMaxAttempts,
 } from "../src/queue.js";
 import { processOne } from "../src/workers/jobs.js";
@@ -39,11 +40,20 @@ test("failure reasons are one closed list in the code, the contract and the migr
 	const admin =
 		spec.paths["/v1/admin/jobs"].get.responses[200].content["application/json"]
 			.schema.properties.items.items.properties;
-	assert.deepEqual(admin.failure_reason.anyOf[0].enum, [...failureReasons]);
+	// The column also holds "cancelled" from an admin cancel (ADM-2).
+	assert.deepEqual(admin.failure_reason.anyOf[0].enum, [...jobFailureReasons]);
+	assert.deepEqual(jobFailureReasons, [...failureReasons, "cancelled"]);
 	assert.equal(admin.failures.type, "integer");
-	const migration = readFileSync("migrations/017_job_dead_letter.sql", "utf8");
-	const listed = /failure_reason IN \(([^)]*)\)/.exec(migration)?.[1];
-	assert.equal(listed, failureReasons.map((r) => `'${r}'`).join(","));
+	const listed = (file: string) =>
+		/failure_reason IN \(([^)]*)\)/.exec(readFileSync(file, "utf8"))?.[1];
+	assert.equal(
+		listed("migrations/017_job_dead_letter.sql"),
+		failureReasons.map((r) => `'${r}'`).join(","),
+	);
+	assert.equal(
+		listed("migrations/019_admin_job_operations.sql"),
+		jobFailureReasons.map((r) => `'${r}'`).join(","),
+	);
 });
 
 test("failed attempts retry with backoff, then dead-letter the job with its reason", async (t) => {

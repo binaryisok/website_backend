@@ -16,6 +16,7 @@ const routes = {
 	"/v1/admin/accounts": "listAdminAccounts",
 	"/v1/admin/accounts/{id}": "getAdminAccount",
 	"/v1/admin/jobs": "listAdminJobs",
+	"/v1/admin/jobs/{id}": "getAdminJob",
 	"/v1/admin/usage": "getAdminUsage",
 	"/v1/admin/audit": "listAdminAuditEvents",
 };
@@ -28,11 +29,17 @@ function validator(path: string, status: number) {
 	return check;
 }
 
-test("admin operations are published read-only under the admin tag", () => {
+// The only admin writes are the ADM-2 job actions (test/admin-jobs.test.ts).
+const actions = ["/v1/admin/jobs/{id}/cancel", "/v1/admin/jobs/{id}/retry"];
+
+test("admin reads are published as GETs under the admin tag", () => {
 	const published = Object.keys(spec.paths).filter((path) =>
 		path.startsWith("/v1/admin"),
 	);
-	assert.deepEqual(published.sort(), Object.keys(routes).sort());
+	assert.deepEqual(
+		published.sort(),
+		[...Object.keys(routes), ...actions].sort(),
+	);
 	for (const [path, operationId] of Object.entries(routes)) {
 		assert.deepEqual(Object.keys(spec.paths[path]), ["get"], path);
 		const operation = spec.paths[path].get;

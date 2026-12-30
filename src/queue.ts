@@ -32,6 +32,10 @@ export const failureReasons = [
 	"lease_expired",
 ] as const;
 export type FailureReason = (typeof failureReasons)[number];
+// Every value jobs.failure_reason can hold: the worker reasons plus an admin
+// cancel (migrations/019_admin_job_operations.sql).
+export const jobFailureReasons = [...failureReasons, "cancelled"] as const;
+export type JobFailureReason = (typeof jobFailureReasons)[number];
 const retryable: ReadonlySet<FailureReason> = new Set([
 	"upstream_unavailable",
 	"internal_error",
@@ -279,4 +283,68 @@ export async function checkpointGrading(
 		[lease.id, lease.lease_id, remote, release],
 	);
 	if (!result.rowCount) throw Error("Lost grading lease");
+}
+
+// Admin job operations (ADM-2). Both are single statements that take the
+// queue row before the job row, in the same order as claim and finish, so a
+// concurrent worker either completes first or finds its lease gone.
+type Operated = {
+	id: string;
+	account_id: string;
+	kind: Work["kind"];
+	previous_status: Job["status"];
+	previous_failure_reason: JobFailureReason | null;
+	failures: number;
+};
+
+// Requeue a failed job under the same job ID with a fresh attempt budget.
+// Returns undefined unless the job was failed, so a repeated call changes
+// nothing. The job does not count against the owner's admission limit check.
+export async function requeue(
+	pool: Pool,
+	id: string,
+	requestId: string,
+	traceparent?: string,
+): Promise<Operated | undefined> {
+	const result = await pool.query<Operated>(
+		`WITH previous AS (
+            SELECT id,status,failures,failure_reason FROM jobs WHERE id=$1 FOR UPDATE
+        ), reset AS (
+            UPDATE jobs SET status='queued',result=NULL,failures=0,failure_reason=NULL
+            FROM previous WHERE jobs.id=previous.id AND jobs.status='failed'
+            RETURNING jobs.id,jobs.account_id,jobs.request->>'kind' AS kind,
+                previous.status AS previous_status,previous.failure_reason AS previous_failure_reason,
+                previous.failures
+        ), scheduled AS (
+            INSERT INTO job_queue(job_id,kind,request_id,traceparent)
+            SELECT id,kind,$2,$3 FROM reset
+        )
+        SELECT * FROM reset`,
+		[id, requestId, traceparent ?? null],
+	);
+	return result.rows[0];
+}
+
+// Cancel a queued or running job: its queue row and any lease go, and it ends
+// as failed with failure_reason cancelled, which frees the admission slot. A
+// worker still holding the lease can no longer fail, finish or checkpoint it.
+export async function cancel(
+	pool: Pool,
+	id: string,
+): Promise<Operated | undefined> {
+	const result = await pool.query<Operated>(
+		`WITH removed AS (
+            DELETE FROM job_queue USING jobs
+            WHERE job_queue.job_id=$1 AND jobs.id=job_queue.job_id AND jobs.status IN ('queued','running')
+            RETURNING job_queue.job_id,job_queue.failures,jobs.status AS previous_status
+        ), updated AS (
+            UPDATE jobs SET status='failed',result=NULL,failures=removed.failures,failure_reason='cancelled'
+            FROM removed WHERE jobs.id=removed.job_id
+            RETURNING jobs.id,jobs.account_id,jobs.request->>'kind' AS kind,
+                removed.previous_status,NULL::text AS previous_failure_reason,removed.failures
+        ), ${settled("'failed'::text")}
+        SELECT * FROM updated`,
+		[id],
+	);
+	return result.rows[0];
 }
