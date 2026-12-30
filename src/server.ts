@@ -9,11 +9,13 @@ import { buildApp } from "./app.js";
 import { Pool } from "pg";
 import { erasurePepper } from "./erasure.js";
 import { startTracing } from "./tracing.js";
+import { tutorIdleTimeout } from "./tutor/v2-liveness.js";
 const { DATABASE_URL, JWT_SECRET } = process.env;
 if (!DATABASE_URL || !JWT_SECRET)
 	throw new Error("DATABASE_URL and JWT_SECRET required");
 erasurePepper(); // fail fast on a malformed ERASURE_PEPPER before purging
 const maxAttempts = jobMaxAttempts(process.env.JOB_MAX_ATTEMPTS);
+const idleTimeout = tutorIdleTimeout(process.env.TUTOR_IDLE_TIMEOUT_SECONDS);
 const pool = new Pool({
 	connectionString: DATABASE_URL,
 	connectionTimeoutMillis: 2000,
@@ -41,6 +43,7 @@ const app = buildApp({
 	llm,
 	pdf,
 	tracer: telemetry?.tracer,
+	idleTimeout,
 });
 app.addHook("onResponse", async () => {
 	if (closing) setImmediate(() => app.server.closeIdleConnections());

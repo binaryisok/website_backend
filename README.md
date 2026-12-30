@@ -115,6 +115,20 @@ The total limit is 60 seconds. Resend all chunks after an unacknowledged
 disconnect. Only the complete turn is acknowledged. Reusing an accepted ID
 with changed input fails. Reply to ping with pong and the same nonce.
 
+The server sends ping every 20 seconds. Answer with pong and the same nonce
+within 10 seconds or the socket closes with 4408 `heartbeat_timeout`. A
+client ping is answered at once, even while a turn is streaming. A socket
+that sends no command other than ping or pong for `TUTOR_IDLE_TIMEOUT_SECONDS`
+(default 600, from 60 to 86400) and has no turn running closes with 1000
+`idle_timeout`; reconnect with resume when the user acts again. About 60
+seconds before the access token expires the server sends a non-fatal error
+with code `token_expired`. Send auth again on the same socket with a fresh
+token and the same session_id to continue. Otherwise the socket closes with
+4401 at expiry after a fatal `token_expired` error. Logout, a password change
+or account deletion closes it with 4401 after an `unauthenticated` error.
+The WebSocket close reason names the cause: `token_expired`,
+`session_revoked`, `idle_timeout`, or the error frame's ws_code or code.
+
 The signed orchestration socket at `/internal/v2/tutor` receives the assembled
 voice turn. Its transcript, text and 24 kHz PCM output become transcript,
 message_delta and audio_chunk events. Input audio stays in memory. Speech

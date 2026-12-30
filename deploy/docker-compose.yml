@@ -34,6 +34,7 @@ services:
       JOB_MAX_ATTEMPTS:
       TUTOR_PUBLIC_URL:
       TUTOR_ORIGINS:
+      TUTOR_IDLE_TIMEOUT_SECONDS:
       LLM_URL:
       LLM_HMAC_SECRET:
       PDF_URL:

@@ -63,6 +63,7 @@ export const output = T.Union([
 			code: oneOf(
 				"bad_request",
 				"unauthenticated",
+				"token_expired",
 				"plan_required",
 				"not_found",
 				"conflict",

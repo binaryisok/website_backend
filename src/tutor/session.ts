@@ -11,6 +11,10 @@ export type Options = {
 	access: (token: string) => Promise<{ id: string; plan: string }>;
 	llm?: Service;
 	authTimeout?: number;
+	// jee-tutor.v2 liveness; tests shorten them, idleTimeout comes from the environment.
+	heartbeatInterval?: number;
+	pongTimeout?: number;
+	idleTimeout?: number;
 	limits?: { free: number; pro: number };
 };
 export function session(

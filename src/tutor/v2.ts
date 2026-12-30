@@ -8,14 +8,26 @@ import type { Options } from "./session.js";
 import { parse, type Turn } from "./protocol.js";
 import { reserve, history } from "./persistence.js";
 import { findSession, createSession, setVoice } from "./v2-store.js";
-import { AudioBuffer, validate } from "./v2-input.js";
+import { AudioBuffer, validate, type Input } from "./v2-input.js";
 import { streamTurn } from "./v2-turn.js";
+import {
+	after,
+	expiryWarning,
+	heartbeatInterval,
+	pongTimeout,
+	tokenExpiry,
+	tutorIdleTimeout,
+	unauthorized,
+} from "./v2-liveness.js";
 
 export const protocol = "jee-tutor.v2";
 export const path = "/v1/tutor/ws";
 export const maxFrame = 262144;
 export function frontend(app: FastifyInstance, options: Options) {
 	const { pool, access, llm, limits = dailyLimits } = options;
+	const every = options.heartbeatInterval ?? heartbeatInterval;
+	const pongWait = options.pongTimeout ?? pongTimeout;
+	const idleWait = options.idleTimeout ?? tutorIdleTimeout();
 	const wss = new WebSocketServer({
 		noServer: true,
 		maxPayload: maxFrame,
@@ -93,6 +105,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 				status?: number,
 				ws_code?: string,
 				in_reply_to?: string,
+				reason = ws_code ?? code,
 			) {
 				send({
 					type: "error",
@@ -101,22 +114,66 @@ export function frontend(app: FastifyInstance, options: Options) {
 					in_reply_to,
 					error: { code, message: code, details: {}, request_id },
 				});
-				if (status) {
-					ws.close(status);
-					setTimeout(() => ws.terminate(), 500).unref();
-				}
+				if (status) end(status, reason);
+			}
+			function end(status: number, reason: string) {
+				ws.close(status, reason);
+				setTimeout(() => ws.terminate(), 500).unref();
 			}
 			const replace = () => error("conflict", 4409, "replaced");
 			const authTimer = setTimeout(
 				() => error("unauthenticated", 4401, "auth_timeout"),
 				options.authTimeout ?? 5000,
 			);
-			let heartbeat: NodeJS.Timeout, deadline: NodeJS.Timeout;
+			let heartbeat: NodeJS.Timeout | undefined,
+				deadline: NodeJS.Timeout | undefined,
+				idle: NodeJS.Timeout | undefined,
+				warning: NodeJS.Timeout | undefined,
+				expiry: NodeJS.Timeout | undefined,
+				waiting = false,
+				busy = 0;
+			// A live but unused socket closes normally; a running turn keeps it open.
+			function arm() {
+				clearTimeout(idle);
+				if (ws.readyState !== WebSocket.OPEN) return;
+				idle = setTimeout(
+					() => (busy ? arm() : end(1000, "idle_timeout")),
+					idleWait,
+				);
+			}
+			// Warn about 60 s before the access token expires so the client can
+			// send auth again on this socket, then close 4401 token_expired.
+			function watchExpiry() {
+				clearTimeout(warning);
+				clearTimeout(expiry);
+				const exp = tokenExpiry(token);
+				if (exp === undefined) return;
+				warning = after(
+					() => error("token_expired"),
+					exp - Date.now() - expiryWarning,
+				);
+				expiry = after(() => error("token_expired", 4401), exp - Date.now());
+			}
+			function answered() {
+				clearTimeout(deadline);
+				waiting = false;
+			}
+			function limited(frame: Input) {
+				if (Date.now() - interval >= 1000) {
+					interval = Date.now();
+					commands = 0;
+					chunks = 0;
+				}
+				return frame.type === "audio_utterance"
+					? ++chunks > 50
+					: ++commands > 10;
+			}
 			ws.on("error", () => ws.terminate());
 			ws.once("close", () => {
 				clearTimeout(authTimer);
 				clearInterval(heartbeat);
-				clearTimeout(deadline);
+				for (const timer of [deadline, idle, warning, expiry])
+					clearTimeout(timer);
 				if (live.get(id) === replace) live.delete(id);
 			});
 			async function handle(raw: string) {
@@ -150,19 +207,22 @@ export function frontend(app: FastifyInstance, options: Options) {
 					);
 				}
 				const frame = data;
-				if (Date.now() - interval >= 1000) {
-					interval = Date.now();
-					commands = 0;
-					chunks = 0;
-				}
-				if (frame.type === "audio_utterance" ? ++chunks > 50 : ++commands > 10)
-					return error("rate_limited", 4429);
+				if (limited(frame)) return error("rate_limited", 4429);
 				if (frame.type === "ping")
 					return send({ type: "pong", nonce: frame.nonce });
 				if (frame.type === "pong") {
-					if (nonce === frame.nonce) clearTimeout(deadline);
+					if (nonce === frame.nonce) answered();
 					return;
 				}
+				busy++;
+				try {
+					return await command(frame);
+				} finally {
+					busy--;
+					if (token) arm();
+				}
+			}
+			async function command(frame: Exclude<Input, { type: "ping" | "pong" }>) {
 				const account = await access(
 					frame.type === "auth" ? frame.token : token,
 				).catch(() => null);
@@ -180,18 +240,39 @@ export function frontend(app: FastifyInstance, options: Options) {
 					id = session.id;
 					if (live.get(id) !== replace) live.get(id)?.();
 					live.set(id, replace);
+					watchExpiry();
 					clearInterval(heartbeat);
 					clearTimeout(deadline);
+					waiting = false;
 					heartbeat = setInterval(async () => {
-						if (!(await access(token).catch(() => null)))
-							return error("unauthenticated", 4401);
-						nonce = randomUUID();
-						send({ type: "ping", nonce });
-						deadline = setTimeout(
-							() => error("unauthenticated", 4408, "heartbeat_timeout"),
-							10000,
+						// An unanswered ping keeps its deadline; a new one does not reset it.
+						if (!waiting) {
+							waiting = true;
+							nonce = randomUUID();
+							send({ type: "ping", nonce });
+							deadline = setTimeout(
+								() => error("unauthenticated", 4408, "heartbeat_timeout"),
+								pongWait,
+							);
+						}
+						// Logout, password change or deletion ends the server session.
+						// A database error is not a reason to drop the socket.
+						const checked = token;
+						const failure = await access(checked).then(
+							() => undefined,
+							(err: unknown) => err,
 						);
-					}, 20000);
+						if (!unauthorized(failure) || checked !== token) return;
+						if ((tokenExpiry(checked) ?? Infinity) <= Date.now())
+							return error("token_expired", 4401);
+						error(
+							"unauthenticated",
+							4401,
+							undefined,
+							undefined,
+							"session_revoked",
+						);
+					}, every);
 					const last = session.last_event_id;
 					let cursor = frame.last_event_id ?? last;
 					const resumed =
@@ -347,15 +428,21 @@ export function frontend(app: FastifyInstance, options: Options) {
 				if (binary) return error("bad_request", 4400, "malformed_frame");
 				if (++queued > 64) return error("rate_limited", 4429);
 				const raw = data.toString();
-				if (token && nonce) {
+				// Heartbeats skip the turn queue, so a long turn cannot delay them.
+				if (token) {
+					let p: unknown;
 					try {
-						const p = parse(raw);
-						if (validate(p) && p.type === "pong" && p.nonce === nonce) {
-							clearTimeout(deadline);
-							queued--;
-							return;
-						}
+						p = parse(raw);
 					} catch {}
+					if (validate(p) && (p.type === "ping" || p.type === "pong")) {
+						queued--;
+						if (p.type === "ping")
+							return limited(p)
+								? error("rate_limited", 4429)
+								: send({ type: "pong", nonce: p.nonce });
+						if (p.nonce === nonce) answered();
+						return;
+					}
 				}
 				if (draining) return;
 				const work: Promise<void> = chain
