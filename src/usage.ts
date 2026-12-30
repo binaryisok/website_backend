@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { authenticate } from "./auth.js";
 import { read, sign, type Service } from "./clients/services.js";
 import { fault } from "./errors.js";
+import { type Trace, traceHeaders } from "./trace-context.js";
 import type { Options } from "./tutor/session.js";
 
 export const dailyLimits = { free: 20, pro: 200 };
@@ -21,6 +22,7 @@ export async function readUsage(
 	service: Service | undefined,
 	owner: string,
 	requestId: string,
+	trace?: Trace,
 ) {
 	const path = "/internal/v1/usage";
 	try {
@@ -32,6 +34,7 @@ export async function readUsage(
 				headers: {
 					...sign(service.secret, "GET", path, "", owner),
 					"x-request-id": requestId,
+					...traceHeaders(trace),
 				},
 			}),
 		);
@@ -47,8 +50,9 @@ export async function hasBudget(
 	service: Service,
 	owner: string,
 	requestId: string,
+	trace?: Trace,
 ) {
-	const usage = await readUsage(service, owner, requestId);
+	const usage = await readUsage(service, owner, requestId, trace);
 	return (
 		usage.requests < usage.request_limit && usage.tokens < usage.token_limit
 	);
@@ -79,7 +83,7 @@ export function usageRoute(
 		},
 		async (req, res) => {
 			const account = await authenticate(req);
-			const usage = await readUsage(llm, account, req.id);
+			const usage = await readUsage(llm, account, req.id, req.trace);
 			const {
 				rows: [row],
 			} = await pool.query(

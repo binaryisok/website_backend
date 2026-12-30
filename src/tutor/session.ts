@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { ask } from "../clients/tutor.js";
 import type { Service } from "../clients/services.js";
+import type { Trace } from "../trace-context.js";
 import { openConversation, history, reserve, record } from "./persistence.js";
 import { validClient, parse, type Server } from "./protocol.js";
 export type Options = {
@@ -18,6 +19,7 @@ export function session(
 	close: (code: number) => void,
 	signal: AbortSignal,
 	request_id: string = randomUUID(),
+	trace?: Trace,
 ) {
 	const { pool, access, llm, limits = dailyLimits } = options;
 	let token = "",
@@ -75,7 +77,7 @@ export function session(
 			account.plan === "pro" ? limits.pro : limits.free,
 			account.plan === "pro"
 				? undefined
-				: { service: llm, requestId: request_id },
+				: { service: llm, requestId: request_id, trace },
 		);
 		if (result === "UNAVAILABLE") return error("INTERNAL_ERROR");
 		if (typeof result === "object") return send(result.event);
@@ -88,6 +90,7 @@ export function session(
 				frame,
 				signal,
 				request_id,
+				trace,
 			)) {
 				await send(await record(pool, id, frame.client_message_id, answer));
 			}

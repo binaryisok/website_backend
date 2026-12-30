@@ -69,6 +69,7 @@ export async function enqueue(
 	key: string,
 	request: Work,
 	requestId?: string,
+	traceparent?: string,
 ) {
 	const values = [account, key, request];
 	return transaction(pool, async (db) => {
@@ -100,14 +101,14 @@ export async function enqueue(
             ON CONFLICT (account_id,idempotency_key) DO NOTHING
             RETURNING id,request->>'kind' AS kind,status
         ), scheduled AS (
-            INSERT INTO job_queue(job_id,kind,request_id) SELECT id,kind,$4 FROM created
+            INSERT INTO job_queue(job_id,kind,request_id,traceparent) SELECT id,kind,$4,$5 FROM created
         ), tracked AS (
             INSERT INTO analytics_events(account_id,name,subject_id)
             SELECT $1,${jobEvent("kind")}||'.requested',id FROM created
             WHERE ${jobEvent("kind")} IS NOT NULL
         )
         SELECT * FROM created`,
-			[...values, requestId],
+			[...values, requestId, traceparent ?? null],
 		);
 		return inserted.rows[0];
 	});
@@ -125,6 +126,7 @@ type Claim = {
 	grading_id: string | null;
 	account_id: string;
 	request_id: string | null;
+	traceparent: string | null;
 	id: string;
 	lease_id: string;
 	request: Work;
@@ -155,10 +157,10 @@ export async function claim(
                 failures=failures+(job_queue.lease_id IS NOT NULL)::int,
                 available_at=clock_timestamp()+make_interval(secs=>$1)
             FROM candidate WHERE job_queue.job_id=candidate.job_id
-            RETURNING job_queue.job_id,lease_id,request_id,grading_id
+            RETURNING job_queue.job_id,lease_id,request_id,traceparent,grading_id
         )
         UPDATE jobs SET status='running' FROM leased WHERE jobs.id=leased.job_id
-        RETURNING jobs.id,jobs.account_id,leased.lease_id,leased.request_id,leased.grading_id,jobs.request`,
+        RETURNING jobs.id,jobs.account_id,leased.lease_id,leased.request_id,leased.traceparent,leased.grading_id,jobs.request`,
 		[validateLease(seconds), kinds, maxAttempts],
 	);
 	return result.rows[0];

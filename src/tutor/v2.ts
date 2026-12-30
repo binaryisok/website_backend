@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import type { FastifyInstance } from "fastify";
 import { requestId } from "../request-id.js";
+import { traceContext } from "../trace-context.js";
 import type { Options } from "./session.js";
 import { parse, type Turn } from "./protocol.js";
 import { reserve, history } from "./persistence.js";
@@ -54,10 +55,12 @@ export function frontend(app: FastifyInstance, options: Options) {
 		}
 		const request_id = requestId(req.headers["x-request-id"]);
 		req.headers["x-request-id"] = request_id;
+		const trace = traceContext(req.headers);
 		wss.handleUpgrade(req, socket, head, (ws) => {
 			console.info(
 				JSON.stringify({
 					request_id,
+					trace_id: trace.trace_id,
 					account_id: null,
 					method: "GET",
 					route: path,
@@ -290,7 +293,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 					account.plan === "pro" ? limits.pro : limits.free,
 					account.plan === "pro"
 						? undefined
-						: { service: llm, requestId: request_id },
+						: { service: llm, requestId: request_id, trace },
 					{
 						utterance,
 						userMessage:
@@ -331,6 +334,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 					request_id,
 					AbortSignal.timeout(120000),
 					send,
+					trace,
 				);
 				pending.set(id, work);
 				try {

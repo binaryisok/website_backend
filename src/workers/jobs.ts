@@ -2,6 +2,7 @@ import { worksheet } from "./worksheet.js";
 import { JobFailure, runJob, type Authenticated } from "../clients/jobs.js";
 import type { Pool } from "pg";
 import type { Service } from "../clients/services.js";
+import { storedTrace } from "../trace-context.js";
 import {
 	checkpointGrading,
 	claim,
@@ -27,6 +28,8 @@ export async function processOne(
 	);
 	if (!lease) return false;
 	const { request, id } = lease;
+	// The creating request's context, so downstream spans join its trace.
+	const trace = storedTrace(lease.traceparent);
 	const start = performance.now();
 	let status = "error";
 	let reason: FailureReason | undefined;
@@ -45,6 +48,7 @@ export async function processOne(
 						save: (remote, release) =>
 							checkpointGrading(pool, lease, remote, release),
 					},
+					trace,
 				);
 				if (pending) {
 					status = "checkpointed";
@@ -65,6 +69,8 @@ export async function processOne(
 					id,
 					{ html: request.html },
 					lease.request_id ?? id,
+					undefined,
+					trace,
 				);
 				if (!bytes?.subarray(0, 5).equals(Buffer.from("%PDF-")))
 					throw new JobFailure("invalid_output");
@@ -88,6 +94,7 @@ export async function processOne(
 		console.info(
 			JSON.stringify({
 				request_id: lease.request_id ?? id,
+				...(trace ? { trace_id: trace.trace_id } : {}),
 				account_id: lease.account_id,
 				job_id: id,
 				route: request.kind,

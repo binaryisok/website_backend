@@ -7,6 +7,7 @@ import {
 	parse,
 } from "../tutor/protocol.js";
 import { sign, type Service } from "./services.js";
+import { type Trace, traceHeaders } from "../trace-context.js";
 export async function* ask(
 	service: Service,
 	owner: string,
@@ -14,6 +15,7 @@ export async function* ask(
 	turn: Turn,
 	signal: AbortSignal,
 	request_id: string,
+	trace?: Trace,
 ): AsyncGenerator<Answer> {
 	signal.throwIfAborted();
 	const path = "/internal/v2/tutor";
@@ -23,6 +25,7 @@ export async function* ask(
 		headers: {
 			...sign(service.secret, "GET", path, "", owner),
 			"x-request-id": request_id,
+			...traceHeaders(trace),
 		},
 	});
 	const stop = () => ws.terminate();

@@ -24,6 +24,7 @@ import {
 	TracerProvider,
 } from "@opentelemetry/sdk-trace";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { traceContext } from "./trace-context.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -123,6 +124,7 @@ export function tracing(app: FastifyInstance, tracer: Tracer) {
 			parent,
 		);
 		spans.set(req, span);
+		req.trace = traceContext(req.headers, span.spanContext());
 	});
 	app.addHook("onResponse", async (req, reply) => end(req, reply.statusCode));
 	app.addHook("onRequestAbort", async (req) => end(req));

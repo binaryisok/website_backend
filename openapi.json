@@ -3,7 +3,7 @@
   "info": {
     "title": "Study API",
     "version": "1.0.0",
-    "description": "Send an optional lowercase UUID in X-Request-Id. Responses echo valid IDs or supply a generated UUID. Job artifacts, transcripts and tutor audio expire after the configured retention period (90 days by default). Chat text stays until deletion."
+    "description": "Send an optional lowercase UUID in X-Request-Id. Responses echo valid IDs or supply a generated UUID. An optional W3C traceparent (with tracestate) is continued on the internal calls a request or job makes; an invalid one starts a new trace. Job artifacts, transcripts and tutor audio expire after the configured retention period (90 days by default). Chat text stays until deletion."
   },
   "components": {
     "securitySchemes": {

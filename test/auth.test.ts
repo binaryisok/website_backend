@@ -79,11 +79,15 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 				{ ...account, password: randomValue() },
 			]) {
 				const id = randomUUID();
+				const trace_id = randomUUID().replaceAll("-", "");
 				const response = await app.inject({
 					method: "POST",
 					url: "/v1/auth/login",
 					payload,
-					headers: { "x-request-id": id },
+					headers: {
+						"x-request-id": id,
+						traceparent: `00-${trace_id}-${trace_id.slice(0, 16)}-01`,
+					},
 				});
 				assert.equal(response.statusCode, 401);
 				assert.equal(response.headers["x-request-id"], id);
@@ -101,6 +105,7 @@ test("JWT accounts and sessions in PostgreSQL", async (t) => {
 					account_id: null,
 					method: "POST",
 					request_id: id,
+					trace_id,
 					route: "/v1/auth/login",
 					status: 401,
 					code: "UNAUTHORIZED",

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ask } from "../clients/tutor.js";
 import type { Service } from "../clients/services.js";
+import type { Trace } from "../trace-context.js";
 import type { Pool } from "pg";
 import type { Turn } from "./protocol.js";
 import { append, type Event } from "./v2-store.js";
@@ -15,6 +16,7 @@ export async function streamTurn(
 	requestId: string,
 	signal: AbortSignal,
 	deliver: (frame: object) => void,
+	trace?: Trace,
 ) {
 	const key = turn.client_message_id;
 	const message_id = randomUUID();
@@ -45,7 +47,15 @@ export async function streamTurn(
 	try {
 		if (utterance)
 			await emit({ type: "voice_state", enabled: true, state: "thinking" });
-		for await (const answer of ask(llm, account, id, turn, signal, requestId)) {
+		for await (const answer of ask(
+			llm,
+			account,
+			id,
+			turn,
+			signal,
+			requestId,
+			trace,
+		)) {
 			if (answer.type === "transcript") {
 				if (
 					!utterance ||

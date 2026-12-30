@@ -195,9 +195,13 @@ test("worksheet submission, replay, ownership and lease recovery", async (t) => 
 	for (const record of records)
 		assert.ok(Number.isFinite(record.duration_ms) && record.duration_ms >= 0);
 	const request_id = submitted.headers["x-request-id"];
+	// The job log continues the creating request's trace.
+	const trace_id = records[0].trace_id;
+	assert.match(trace_id, /^[0-9a-f]{32}$/);
 	assert.deepEqual(records, [
 		{
 			request_id,
+			trace_id,
 			account_id,
 			method: "POST",
 			route: "/v1/jobs",
@@ -206,6 +210,7 @@ test("worksheet submission, replay, ownership and lease recovery", async (t) => 
 		},
 		{
 			request_id,
+			trace_id,
 			account_id,
 			job_id: pending.id,
 			route: "worksheet",

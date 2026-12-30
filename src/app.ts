@@ -7,6 +7,7 @@ import { voiceRoutes } from "./tutor/voice.js";
 import { tutorRoutes } from "./tutor/routes.js";
 import { migrationFiles } from "./db.js";
 import { requestId } from "./request-id.js";
+import { type Trace, traceContext } from "./trace-context.js";
 import { passwordBudget } from "./admission.js";
 import { fault } from "./errors.js";
 import { jobs } from "./jobs.js";
@@ -25,6 +26,7 @@ declare module "fastify" {
 		accountId: string | null;
 		errorCode?: string;
 		acceptedPdf?: string;
+		trace: Trace;
 	}
 }
 export function buildApp({
@@ -46,14 +48,17 @@ export function buildApp({
 		ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
 	});
 	app.decorateRequest("accountId", null);
+	app.decorateRequest("trace", null as unknown as Trace);
 	if (tracer) tracing(app, tracer);
 	app.addHook("onRequest", async (req, reply) => {
+		req.trace ??= traceContext(req.headers);
 		reply.header("x-request-id", req.id);
 	});
 	app.addHook("onResponse", async (req, reply) => {
 		console.info(
 			JSON.stringify({
 				request_id: req.id,
+				trace_id: req.trace?.trace_id,
 				method: req.method,
 				route: req.routeOptions.url ?? "unmatched",
 				account_id: req.accountId,
@@ -96,7 +101,7 @@ export function buildApp({
 				title: "Study API",
 				version: "1.0.0",
 				description:
-					"Send an optional lowercase UUID in X-Request-Id. Responses echo valid IDs or supply a generated UUID. Job artifacts, transcripts and tutor audio expire after the configured retention period (90 days by default). Chat text stays until deletion.",
+					"Send an optional lowercase UUID in X-Request-Id. Responses echo valid IDs or supply a generated UUID. An optional W3C traceparent (with tracestate) is continued on the internal calls a request or job makes; an invalid one starts a new trace. Job artifacts, transcripts and tutor audio expire after the configured retention period (90 days by default). Chat text stays until deletion.",
 			},
 		},
 		refResolver: {

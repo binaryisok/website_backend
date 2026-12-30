@@ -68,12 +68,15 @@ dc exec -T pdf_katex node -e "fetch('http://127.0.0.1:3001/health').then(r=>r.js
 RID=$(cat /proc/sys/kernel/random/uuid)
 EMAIL="e2e-$(openssl rand -hex 6)@example.org"
 PASSWORD="$(openssl rand -hex 16)"
-log "request_id for this run: $RID"
+# One W3C trace for the whole run; every call below sends it as its parent.
+TRACE_ID=$(openssl rand -hex 16)
+TRACEPARENT="00-$TRACE_ID-$(openssl rand -hex 8)-01"
+log "request_id for this run: $RID, trace_id: $TRACE_ID"
 
 post() { # path json [extra curl args...] -> prints "<status>\n<body>"
   local path=$1 body=$2; shift 2
   curl -sS -o /tmp/e2e.$$.body -w '%{http_code}' -X POST "$API$path" \
-    -H 'content-type: application/json' -H "x-request-id: $RID" "$@" --data "$body"
+    -H 'content-type: application/json' -H "x-request-id: $RID" -H "traceparent: $TRACEPARENT" "$@" --data "$body"
 }
 creds=$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p}')
 
@@ -99,11 +102,11 @@ me=$(curl -fsS "$API/v1/auth/me" -H "authorization: Bearer $TOKEN" | jq -r .emai
 
 # ---------------------------------------------------------------- 5. tutor socket, streamed reply
 # Runs inside the backend container (it ships the `ws` client); goes through the public /v1/tutor
-# upgrade on the backend's own listener, with our X-Request-ID on the handshake.
+# upgrade on the backend's own listener, with our X-Request-ID and traceparent on the handshake.
 log "tutor: opening ws /v1/tutor"
-tutor_out=$(dc exec -T -e TOKEN="$TOKEN" -e RID="$RID" -e CONV="$(cat /proc/sys/kernel/random/uuid)" website_backend node --input-type=module -e '
+tutor_out=$(dc exec -T -e TOKEN="$TOKEN" -e RID="$RID" -e TRACEPARENT="$TRACEPARENT" -e CONV="$(cat /proc/sys/kernel/random/uuid)" website_backend node --input-type=module -e '
 import WebSocket from "ws";
-const ws = new WebSocket("ws://127.0.0.1:8080/v1/tutor", { headers: { "x-request-id": process.env.RID } });
+const ws = new WebSocket("ws://127.0.0.1:8080/v1/tutor", { headers: { "x-request-id": process.env.RID, traceparent: process.env.TRACEPARENT } });
 const deltas = [];
 const timer = setTimeout(() => { console.log(JSON.stringify({ ok: false, why: "timeout", deltas })); process.exit(1); }, 45000);
 ws.on("open", () => ws.send(JSON.stringify({ type: "auth", access_token: process.env.TOKEN, conversation_id: process.env.CONV })));
@@ -156,6 +159,25 @@ for svc in website_backend llm_orchestration pdf_katex; do
 done
 # Informational: did the ID reach the model provider (propagation past llm_orchestration)?
 if dc logs --no-color fake-llm 2>/dev/null | grep -q -- "$RID"; then log "info: request_id also reached the fake model provider"; fi
+
+# ---------------------------------------------------------------- 8. traceparent end to end
+# The backend logs the inbound trace ID on its request lines, the tutor upgrade and the PDF job
+# attempt (stored with the job). llm_orchestration continues the trace from the backend's
+# traceparent and sends its own child to the model provider, which logs the trace ID it got.
+# pdf_katex does not log trace IDs; the job line shows what the worker sent it.
+backend_log=$(dc logs --no-color website_backend 2>/dev/null)
+traced() { grep -o '{.*}' <<<"$backend_log" | jq -cR --arg t "$TRACE_ID" "fromjson? | select(.trace_id? == \$t) | $1" | head -1; }
+[[ -n $(traced 'select(.route == "/v1/auth/login")') ]] && pass "trace_id $TRACE_ID on backend request log" \
+  || fail "trace_id $TRACE_ID not on the backend's POST /v1/auth/login log line"
+[[ -n $(traced 'select(.route == "/v1/tutor" and .status == 101)') ]] && pass "trace_id on backend tutor upgrade log" \
+  || fail "trace_id $TRACE_ID not on the backend's /v1/tutor upgrade log line"
+if [[ -n ${JOB:-} ]]; then
+  [[ -n $(traced "select(.job_id == \"$JOB\" and .route == \"pdf\")") ]] && pass "trace_id on backend PDF job log (sent to pdf_katex)" \
+    || fail "trace_id $TRACE_ID not on the backend's log line for PDF job $JOB"
+fi
+fake_hits=$(dc logs --no-color fake-llm 2>/dev/null | grep -c -- "\"trace_id\": \"$TRACE_ID\"")
+[[ $fake_hits -gt 0 ]] && pass "trace_id $TRACE_ID reached the model provider via llm_orchestration ($fake_hits calls)" \
+  || fail "trace_id $TRACE_ID did not reach the fake model provider (backend -> llm_orchestration -> provider)"
 
 if ((${#FAILED[@]})); then
   printf '\033[31m[e2e] %d check(s) failed:\033[0m\n' "${#FAILED[@]}" >&2

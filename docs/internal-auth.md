@@ -33,7 +33,11 @@ query string. The empty GET body leaves the final LF in place.
 
 The backend echoes and logs a canonical lowercase UUID in `x-request-id`.
 It generates one for missing or invalid IDs and forwards it separately
-from the signature. The PDF gateway uses its own PDF_HMAC_SECRET, omits
+from the signature. It also sends W3C `traceparent`, and `tracestate`
+when the inbound request had one, on the same calls. Neither header is part
+of the HMAC input: they are correlation data, so a receiver may use them to
+parent its spans and label logs but must not base any decision on them. A
+tampered value can only misattribute a trace. The PDF gateway uses its own PDF_HMAC_SECRET, omits
 the user ID line entirely and requires the renderer's bearer credential.
 
 ### Grading recovery

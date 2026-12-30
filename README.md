@@ -352,3 +352,18 @@ for 5xx and aborted requests. They carry no path, query, body, account or
 email. Tutor socket upgrades, database queries, outbound calls and job
 attempts have no spans yet. Shutdown flushes buffered spans after the
 listener drains.
+
+Trace headers propagate whether or not tracing is on (src/trace-context.ts).
+The backend keeps a valid inbound `traceparent` trace ID and sampled flag,
+and forwards `tracestate` with it. A missing or invalid `traceparent` starts
+a new sampled trace. Every internal call sends `traceparent` (and
+`tracestate` when present) next to `X-Request-Id`: usage checks and tutor
+socket upgrades to llm_orchestration (`/v1/tutor`, `/v1/tutor/ws` and voice
+uploads), and job calls to pdf_katex and grading. With tracing on, the parent
+span ID is the request's `SERVER` span; with it off, a fresh span ID per
+request or socket. A job stores the creating request's `traceparent` in
+`job_queue.traceparent` (migration 018) and the worker sends it unchanged on
+every attempt, so render and grading spans join the creating trace. Request,
+socket upgrade and job log lines carry the 32-hex `trace_id`. The headers
+are outside the HMAC input ([internal-auth.md](docs/internal-auth.md)).
+Notification posts have no inbound request and send no trace headers.

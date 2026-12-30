@@ -1,6 +1,7 @@
 import { rejected } from "../metrics.js";
 import { hasBudget } from "../usage.js";
 import type { Service } from "../clients/services.js";
+import type { Trace } from "../trace-context.js";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { Turn, Answer } from "./protocol.js";
@@ -59,7 +60,7 @@ export async function reserve(
 	account: string,
 	turn: Turn,
 	limit: number,
-	meter: { service: Service; requestId: string } | undefined,
+	meter: { service: Service; requestId: string; trace?: Trace } | undefined,
 	v2?: { utterance?: string; userMessage?: object },
 ) {
 	const key = turn.client_message_id;
@@ -71,9 +72,12 @@ export async function reserve(
 			[id, account, key],
 		);
 		if (!prior.rowCount)
-			budget = await hasBudget(meter.service, account, meter.requestId).catch(
-				() => undefined,
-			);
+			budget = await hasBudget(
+				meter.service,
+				account,
+				meter.requestId,
+				meter.trace,
+			).catch(() => undefined);
 	}
 	const fingerprint = createHash("sha256")
 		.update(

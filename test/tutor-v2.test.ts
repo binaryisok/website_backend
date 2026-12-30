@@ -99,10 +99,13 @@ test("v2 frontend voice and text over signed orchestration, transcript history a
 	let calls = 0;
 	let finish!: () => void;
 	const rid = randomUUID();
+	const traceId = randomBytes(16).toString("hex");
+	const traceparent = `00-${traceId}-${randomBytes(8).toString("hex")}-01`;
 	service.on("connection", (ws, req) => {
 		assert.equal(req.headers["x-user-id"], owner);
 		assert(req.headers["x-signature"]);
 		assert.equal(req.headers["x-request-id"], rid);
+		assert.equal(req.headers.traceparent?.slice(3, 35), traceId);
 		ws.on("message", (raw) => {
 			const f = JSON.parse(raw.toString());
 			if (f.type === "auth")
@@ -142,7 +145,7 @@ test("v2 frontend voice and text over signed orchestration, transcript history a
 	};
 	async function connect() {
 		const ws = new WebSocket(url, "jee-tutor.v2", {
-			headers: { "x-request-id": rid },
+			headers: { "x-request-id": rid, traceparent },
 		});
 		const incoming = on(ws, "message");
 		await once(ws, "open");
@@ -257,7 +260,7 @@ test("v2 frontend voice and text over signed orchestration, transcript history a
 	const upload = {
 		method: "POST" as const,
 		url: "/v1/tutor/sessions/" + session_id + "/voice",
-		headers: { ...headers, "x-request-id": rid },
+		headers: { ...headers, "x-request-id": rid, traceparent },
 		payload: { client_message_id: randomUUID(), audio_b64: "AQIDBA==" },
 	};
 	assert.equal(

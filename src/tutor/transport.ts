@@ -1,5 +1,6 @@
 import { frontend, path } from "./v2.js";
 import { requestId } from "../request-id.js";
+import { traceContext } from "../trace-context.js";
 import type { FastifyInstance } from "fastify";
 import { WebSocketServer, WebSocket } from "ws";
 import { session, type Options } from "./session.js";
@@ -39,9 +40,11 @@ export function gateway(app: FastifyInstance, options: Options) {
 		if (draining || req.url !== "/v1/tutor") return socket.destroy();
 		sockets.handleUpgrade(req, socket, head, (ws) => {
 			const request_id = requestId(req.headers["x-request-id"]);
+			const trace = traceContext(req.headers);
 			console.info(
 				JSON.stringify({
 					request_id,
+					trace_id: trace.trace_id,
 					account_id: null,
 					method: "GET",
 					route: "/v1/tutor",
@@ -73,7 +76,8 @@ export function gateway(app: FastifyInstance, options: Options) {
 					}),
 				close,
 				controller.signal,
-				requestId(req.headers["x-request-id"]),
+				request_id,
+				trace,
 			);
 			let chain = Promise.resolve(),
 				queued = 0;

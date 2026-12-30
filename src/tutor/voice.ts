@@ -110,6 +110,7 @@ export function voiceRoutes(
 					req.id,
 					AbortSignal.timeout(120000),
 					() => {},
+					req.trace,
 				);
 			else if (typeof result === "string" || !result.event)
 				throw fault(

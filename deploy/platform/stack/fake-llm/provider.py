@@ -1,7 +1,8 @@
 """Deterministic OpenAI-compatible SSE stand-in so the stack runs without a real key.
 
 Serves /v1/chat/completions over HTTPS (llm_orchestration's catalog requires https).
-Logs the X-Request-ID it receives so the harness can see propagation past the gateway.
+Logs the X-Request-ID and the traceparent trace ID it receives so the harness can see
+propagation past the gateway.
 """
 
 import asyncio
@@ -22,7 +23,14 @@ def health() -> dict[str, str]:
 async def complete(request: Request) -> StreamingResponse:
     await request.body()
     rid = request.headers.get("x-request-id", "")
-    print(json.dumps({"event": "fake_llm.completion", "request_id": rid}), flush=True)
+    parent = request.headers.get("traceparent", "").split("-")
+    trace_id = parent[1] if len(parent) == 4 and len(parent[1]) == 32 else ""
+    print(
+        json.dumps(
+            {"event": "fake_llm.completion", "request_id": rid, "trace_id": trace_id}
+        ),
+        flush=True,
+    )
     chunks = ["Step 1: ", "2 + 2 ", "= 4."]
 
     async def stream():

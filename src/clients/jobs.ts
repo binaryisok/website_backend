@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { sign, read, type Service } from "./services.js";
+import { type Trace, traceHeaders } from "../trace-context.js";
 export type Authenticated = Service & { bearer: string };
 // A failure that a retry with the same idempotency key cannot fix.
 export class JobFailure extends Error {
@@ -16,6 +17,7 @@ export async function runJob(
 		remote: string | null;
 		save: (id: string, release: boolean) => Promise<void>;
 	},
+	trace?: Trace,
 ) {
 	const pdf = "bearer" in service;
 	if (pdf !== "html" in input) throw Error("Wrong job service");
@@ -36,6 +38,7 @@ export async function runJob(
 				headers: {
 					...(pdf ? { authorization: `Bearer ${service.bearer}` } : {}),
 					"x-request-id": requestId,
+					...traceHeaders(trace),
 					accept,
 					...(body
 						? { "content-type": "application/json", "idempotency-key": id }
