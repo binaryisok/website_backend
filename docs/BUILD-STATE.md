@@ -23,7 +23,7 @@ To restart the loop, see "The loop" in ops-note.md. Everything below is the chro
   Verified: login binaryisok, 4957/5000 rate, reads TotalEducationn private repos.
 - InstaBox keys (5): /home/sandbox/.vault/instabox-api-key-codex-{binary-416325,main-03e169,wegoona-6c60e8,rahultech-5854e3,rahulraja-b130cd}/password
   API: https://api.instabox.sh, header X-API-Key. codex-binary machine id m_agrgwhpy4buo4p5jqutrhsdaum.
-  exec: POST /v1/machines/{id}/exec {"cmd": "...", "timeoutSeconds": N}. resume/suspend need Idempotency-Key.
+  exec: POST v1/machines/{id}/exec {"cmd": "...", "timeoutSeconds": N}. resume/suspend need Idempotency-Key.
 - Codex on codex-binary verified: codex-cli 0.177.3, logged in via ChatGPT, `codex exec -m <model> --dangerously-bypass-approvals-and-sandbox`, git 2.47.3, node 22.
 - Stitch key: /home/sandbox/.vault/google-stitch-api-key-30682a/password ; SDK @google/stitch-sdk installed in /workspace/stitch.
   Verified: stitch.projects() authenticates. Project created: 120628956555351771.
@@ -79,9 +79,9 @@ Repos created + seeded (1 commit each: README, AGENTS.md rules, docs/plan.md stu
 
 ### Next actions (do these first next run)
 1. Put the GitHub PAT on each box WITHOUT it entering an exec command line:
-   PUT /v1/machines/{id}/files  (raw octet-stream, path via query) -> ~/.git-credentials, then
+   PUT v1/machines/{id}/files  (raw octet-stream, path via query) -> ~/.git-credentials, then
    `git config --global credential.helper store` and `chmod 600`.
-2. Resume each box (POST /v1/machines/{id}/resume with Idempotency-Key), clone its repo,
+2. Resume each box (POST v1/machines/{id}/resume with Idempotency-Key), clone its repo,
    then launch: codex exec -m gpt-6.3-astra --dangerously-bypass-approvals-and-sandbox "<repo brief>"
    in the background (nohup, log to /data/home/codex.log). Box -> repo map in phase1-plan.md §9.
 3. Kiro lanes: KIRO_API_KEY="$(cat /home/sandbox/.vault/kiro-api-key-kiro-api-key-38eb76/password)"
