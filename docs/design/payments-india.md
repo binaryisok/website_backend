@@ -61,10 +61,10 @@ Out of scope for this design:
 
 | | Razorpay | Cashfree | Stripe India |
 | --- | --- | --- | --- |
-| Recurring methods | UPI Autopay, cards ([subscriptions](https://razorpay.com/docs/payments/subscriptions/states/)) | UPI mandates, eNACH, debit cards, netbanking ([subscriptions](https://www.cashfree.com/docs/payments/subscription/introduction)) | Not evaluated |
+| Recurring methods | UPI Autopay, cards ([subscriptions](https://razorpay.com/docs/payments/subscriptions/states/)) | UPI Autopay, cards, eNACH and physical NACH ([subscriptions](https://www.cashfree.com/docs/payments/subscription/introduction)) | Not evaluated |
 | Webhook signature | Hex HMAC-SHA256 of raw body ([docs](https://razorpay.com/docs/webhooks/validate-test/)) | Base64 HMAC-SHA256 of timestamp and raw body ([docs](https://www.cashfree.com/docs/api-reference/webhooks/payloads-and-signatures)) | Not evaluated |
-| Idempotent refunds | `X-Refund-Idempotency` header ([docs](https://razorpay.com/docs/api/refunds/normal-refunds-idempotent)) | Not checked | Not evaluated |
-| Settlement report API | `GET /v1/settlements/recon/combined` ([docs](https://razorpay.com/docs/api/settlements/fetch-recon)) | Not checked | Not evaluated |
+| Idempotent refunds | `X-Refund-Idempotency` header, key of at least 10 letters, digits, `-` or `_` ([docs](https://razorpay.com/docs/api/refunds/normal-refunds-idempotent)) | `x-idempotency-key` header, a UUID ([docs](https://www.cashfree.com/docs/api-reference/payments/latest/refunds/create-refund)) | Not evaluated |
+| Settlement report API | `GET /v1/settlements/recon/combined`, up to 1,000 lines a page with `count` and `skip` ([docs](https://razorpay.com/docs/api/settlements/fetch-recon)) | `POST /settlement/recon`, up to 1,000 rows a page by cursor ([docs](https://www.cashfree.com/docs/api-reference/payments/latest/settlement-reconciliation/settlement-reconciliation)) | Not evaluated |
 | Onboarding | Self-serve | Self-serve | Invite-only in India ([Stripe](https://support.stripe.com/questions/stripe-accounts-are-invite-only-in-india)) |
 | One-time payment fee | 2% on UPI, Indian cards, netbanking and wallets; 2.15% on corporate cards ([pricing](https://razorpay.com/pricing/)) | 1.95% standard platform fee ([charges](https://www.cashfree.com/payment-gateway-charges/)) | 2% on Indian cards ([pricing](https://stripe.com/in/pricing)) |
 | Recurring fee on top | Cards 0.9%. UPI Autopay, NACH and e-mandate on request | Per presentation: card ₹7.50, NACH ₹7.50, UPI ₹5 below ₹1,000 and ₹15 from ₹1,000. Mandate creation ₹7.50 | Subscriptions 0.7% |
@@ -93,9 +93,9 @@ platform fee on the first ₹20 lakh for merchants signing up from 21 July 2026
 to 31 March 2027, but the offer excludes e-mandate subscriptions and still
 charges GST on 1.95%, so it does not decide the choice. Before step 2 of the [delivery plan](#delivery-plan)
 the owner gets Razorpay's UPI Autopay rate in writing. Razorpay stays the
-default unless that rate makes a ₹499 UPI renewal cost more than ₹17.38 and
-Cashfree's refund idempotency and settlement report check out. Whether GST
-on fees is claimable as input tax credit is for the accountant.
+default unless that rate makes a ₹499 UPI renewal cost more than ₹17.38.
+Cashfree documents idempotent refunds and a settlement report, so neither
+blocks a switch. Claiming GST on fees as input tax credit is for the accountant.
 
 The adapter boundary lives in `src/billing/providers/`. Each provider
 implements: verify a webhook, parse an event to `{event_id, type,
@@ -216,10 +216,11 @@ It drives the UI and cancellation. It never grants access by itself.
 | `completed`, `expired` | `ended` | Terminal. |
 
 Cancellation from the user calls Razorpay cancel with
-`cancel_at_cycle_end = true` and sets `cancel_at_period_end`. Access runs to
-the end of the paid period. There is no cancellation charge, which also
-satisfies rule 4(8) of the e-commerce rules. A cancelled subscription cannot
-restart on Razorpay, so resubscribing creates a new checkout.
+`cancel_at_cycle_end = true` and sets `cancel_at_period_end`. Razorpay
+rejects that before the first charge and in the final cycle, so there we
+cancel immediately, which ends no paid period. Access runs to the end of the
+paid period with no cancellation charge (rule 4(8) of the e-commerce rules).
+A cancelled subscription cannot restart, so resubscribing is a new checkout.
 
 The customer can also revoke the mandate at their bank or UPI app. That
 arrives as `subscription.cancelled` and follows the same path.
@@ -424,14 +425,14 @@ Flow:
    non-failed refunds does not exceed the payment, and writes the ADM-1
    audit row.
 2. A worker sends the refund to Razorpay with `X-Refund-Idempotency` set to
-   our refund ID, so a retry after a timeout cannot refund twice. The key is
-   the same on every attempt and the body never changes.
+   our refund ID (a UUID), so a retry cannot refund twice. The key and body
+   never change, and a 409 for an attempt still in progress is retried.
 3. `refund.processed` sets `processed`, issues the credit note and, for a
    full refund, sets `ended_early_at` on the payment's entitlement period
    and recomputes the plan. A full refund of a subscription charge also
    cancels the subscription immediately. A partial refund keeps access.
-4. `refund.failed` sets `failed` and surfaces it in admin tooling. The admin
-   decides whether to retry with a new refund request.
+4. `refund.failed` or a refusal (open dispute, short balance) sets `failed`
+   for admin tooling. The admin decides whether to retry with a new request.
 
 ## Disputes
 
@@ -443,8 +444,8 @@ the accountant. Until answered, the export lists lost disputes separately.
 
 ## Reconciliation
 
-A nightly job at 06:00 IST fetches the previous day's settlement lines from
-`GET /v1/settlements/recon/combined` and compares them with `payments`,
+A nightly job at 06:00 IST pages through the previous day's settlement lines
+from `GET /v1/settlements/recon/combined` and compares them with `payments`,
 `refunds` and `disputes` by provider ID and amount. It records a
 `reconciliation_runs` row with:
 
@@ -564,7 +565,7 @@ check, like live speech verification today.
 
 ## Sources
 
-Checked on 29 December 2026. Source text is paraphrased.
+Checked on 29 December 2026. Razorpay and Cashfree pages re-checked on 30 December 2026. Source text is paraphrased.
 
 - RBI, [Digital Payments – E-mandate Framework, 2026](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13374)
 - Razorpay, [Subscription states](https://razorpay.com/docs/payments/subscriptions/states/)
@@ -585,7 +586,7 @@ Checked on 29 December 2026. Source text is paraphrased.
 - Cashfree, [Payment gateway charges](https://www.cashfree.com/payment-gateway-charges/) (platform fee, mandate fees and new-merchant offer terms)
 - Stripe, [Pricing for India](https://stripe.com/in/pricing)
 - Cashfree, [Subscriptions overview](https://www.cashfree.com/docs/payments/subscription/introduction)
-- Cashfree, [Webhook payloads and signatures](https://www.cashfree.com/docs/api-reference/webhooks/payloads-and-signatures)
+- Cashfree, [Webhook payloads and signatures](https://www.cashfree.com/docs/api-reference/webhooks/payloads-and-signatures), [Create refund](https://www.cashfree.com/docs/api-reference/payments/latest/refunds/create-refund) and [Settlement reconciliation](https://www.cashfree.com/docs/api-reference/payments/latest/settlement-reconciliation/settlement-reconciliation)
 - Stripe, [Stripe accounts are invite-only in India](https://support.stripe.com/questions/stripe-accounts-are-invite-only-in-india)
 - CBIC, [CGST Rules, rule 46](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html)
 - CBIC, [CGST Act, section 34](https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/active/chapter7/section34_v1.00.html)

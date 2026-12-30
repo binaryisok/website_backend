@@ -107,3 +107,28 @@ test("provider fees cite pricing pages and the worked costs add up", () => {
 		assert.ok(fees.includes(`₹${expected}`), `₹${expected} is missing`);
 	}
 });
+
+test("Razorpay and Cashfree capabilities cite their own docs", () => {
+	const rows = section("Provider choice")
+		.split("\n")
+		.filter((line) => line.startsWith("| ") && !line.startsWith("| ---"))
+		.slice(1)
+		.map((line) => line.split(" | "));
+	assert.ok(rows.length >= 8, "provider table is missing rows");
+	for (const [name, razorpay, cashfree] of rows) {
+		for (const [cell, site] of [
+			[razorpay, "https://razorpay.com/"],
+			[cashfree, "https://www.cashfree.com/"],
+		]) {
+			assert.doesNotMatch(cell, /Not checked/, `${name} is not checked`);
+			if (cell.includes("](")) {
+				assert.ok(cell.includes(`](${site}`), `${name} cites ${cell}`);
+			}
+		}
+	}
+	const sources = section("Sources");
+	assert.match(
+		sources,
+		/Razorpay and Cashfree pages re-checked on \d{1,2} \w+ \d{4}/,
+	);
+});
