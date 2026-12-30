@@ -44,8 +44,8 @@ from a signed-in user who wants to copy it, and rooted devices.
 
 ## What exists today
 
-- No pack tables, routes or jobs exist. CON-1 is itself only a design, so
-  OFF-1 cannot start before migration `014_question_bank.sql` lands.
+- No pack tables, routes or jobs exist. CON-1 has only its schema (migration
+  `020_question_bank.sql`), so OFF-1 cannot start before its import job.
 - Published content is reached through `questions.published_revision_id`.
   A revision's `content_hash`, `has_assets` and the `question_assets` rows
   keyed by SHA-256 come from

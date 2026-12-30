@@ -246,7 +246,7 @@ test("every action has exactly one audit event and audit rows hold no content", 
 	assert.deepEqual(byEvent.get("content.report_transition"), actions(reports));
 	assert.deepEqual(byEvent.get("grading.review_transition"), actions(grading));
 	// Revision actions are the ones the CON-1 schema allows in review_events.
-	const sql = read("../docs/design/question-bank.sql");
+	const sql = read("../migrations/020_question_bank.sql");
 	const check = sql.match(/action text NOT NULL CHECK \(action IN \(([^)]+)\)/);
 	assert.ok(check);
 	assert.deepEqual(

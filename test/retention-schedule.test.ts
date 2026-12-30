@@ -27,6 +27,26 @@ const kept = [
 	"tutor_turns",
 	"tutor_usage",
 ];
+// CON-1 question bank content (migration 020) is never deleted. Staff
+// columns are SET NULL and question_editors cascades with the account. The
+// import job, not the purge, deletes a bundle once it is staged.
+const content = [
+	"content_import_bundles",
+	"content_imports",
+	"content_sources",
+	"paper_items",
+	"paper_revisions",
+	"papers",
+	"question_assets",
+	"question_editors",
+	"question_hashes",
+	"question_revision_assets",
+	"question_revisions",
+	"question_search",
+	"questions",
+	"review_events",
+	"taxonomy_chapters",
+];
 const media = ["transcript", "audio", "audio_chunk"];
 
 test("the scheduled purge worker keeps every store for 90 days and removes it after, on a shifted clock", async (t) => {
@@ -83,7 +103,10 @@ test("the scheduled purge worker keeps every store for 90 days and removes it af
 			[schema],
 		)
 	).rows.map((r) => r.table_name);
-	assert.deepEqual(tables, [...expiring, ...shortLived, ...kept].sort());
+	assert.deepEqual(
+		tables,
+		[...expiring, ...shortLived, ...kept, ...content].sort(),
+	);
 
 	const account = randomUUID();
 	await pool.query(

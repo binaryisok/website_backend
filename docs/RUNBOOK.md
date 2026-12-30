@@ -565,6 +565,25 @@ On failure inspect migration errors and correct
 the cause before retrying. Failed transactions roll back automatically.
 Never edit the ledger to bypass a failure.
 
+## Moving the database to pgvector
+
+Migration 020 (CON-1 question bank) needs the `vector` extension, so the
+`db` service runs `pgvector/pgvector:1.0.0-pg18-trixie` instead of
+`postgres:18-alpine`. Do not start the new image on the old volume. The
+alpine image sorts text with musl and the new one with glibc, so text
+indexes built under one are wrong under the other. Migration 020 refuses
+such a database with `database has no recorded collation version` (SQLSTATE
+55000) and rolls back. Move the data with a dump instead:
+
+1. Drain the old stack and take a backup with `deploy/backup.sh backup`.
+2. Dump the database from the old `db` container with
+   `study_stack exec -T db pg_dump -U postgres -Fc postgres > "$BACKUP"`.
+3. Follow [Restore drill and cutover](#restore-drill-and-cutover) with the
+   new release's deploy/docker-compose.yml and a new project name. The
+   restore rebuilds every index under glibc and the migrate step then
+   applies 020.
+4. Keep the old volume until the cutover is signed off.
+
 ## Restore drill and cutover
 
 Keep the original project stopped for a recovery cutover. For a drill use

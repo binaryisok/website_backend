@@ -15,7 +15,7 @@ const PGVECTOR_IMAGE = "pgvector/pgvector:pg16";
 const path = new URL("../docs/design/question-bank.md", import.meta.url);
 const doc = readFileSync(path, "utf8");
 const sql = readFileSync(
-	new URL("../docs/design/question-bank.sql", import.meta.url),
+	new URL("../migrations/020_question_bank.sql", import.meta.url),
 	"utf8",
 );
 const parent = readFileSync(
@@ -288,7 +288,7 @@ test("the example bundles follow the documented format", () => {
 	assert.equal(bundles[0][0].source_id, bundles[1][0].source_id);
 });
 
-test("the proposed migration applies on pgvector and enforces the design", {
+test("migration 020 applies on the platform pgvector image and enforces the design", {
 	timeout: 120_000,
 }, async (t) => {
 	const password = randomBytes(16).toString("hex");
@@ -338,11 +338,29 @@ test("the proposed migration applies on pgvector and enforces the design", {
 			await delay(500);
 		}
 	}
-	await migrate(pool);
-	const db = await pool.connect();
+	// A data directory made under musl (postgres:18-alpine) and opened by the
+	// glibc pgvector image has no recorded collation version.
+	await pool.query(
+		"UPDATE pg_database SET datcollversion = NULL WHERE datname = current_database()",
+	);
+	await assert.rejects(migrate(pool), (error: { code: string }) => {
+		assert.equal(error.code, "55000");
+		return true;
+	});
+	const applied = await pool.query(
+		"SELECT to_regclass('migrations') AS ledger, to_regclass('questions') AS questions",
+	);
+	assert.deepEqual(applied.rows[0], { ledger: null, questions: null });
+	// The runbook fix restores a dump into a fresh database, which records it.
+	await pool.query("CREATE DATABASE restored TEMPLATE template0");
+	const restored = new Pool({
+		connectionString: `postgresql://postgres:${password}@127.0.0.1:${port}/restored`,
+	});
+	closers.push(() => restored.end());
+	await migrate(restored);
+	const db = await restored.connect();
 	closers.push(async () => db.release(true));
 	await db.query("BEGIN");
-	await db.query(sql);
 	let point = 0;
 	const rejects = async (
 		statement: string,

@@ -14,7 +14,7 @@ import { erasurePepper, parseLedger, replayErasures } from "../src/erasure.js";
 import { purgeAccount } from "../src/workers/purge.js";
 
 const run = promisify(execFile);
-const PG_IMAGE = "postgres:18-alpine";
+const PG_IMAGE = "pgvector/pgvector:1.0.0-pg18-trixie";
 
 type Result = { code: number; out: string };
 

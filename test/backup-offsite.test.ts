@@ -21,7 +21,7 @@ import { migrate } from "../src/db.js";
 
 const run = promisify(execFile);
 const MINIO_IMAGE = "cgr.dev/chainguard/minio:latest";
-const PG_IMAGE = "postgres:18-alpine";
+const PG_IMAGE = "pgvector/pgvector:1.0.0-pg18-trixie";
 const OLD = "20000101T000000Z";
 
 type Result = { code: number; out: string };

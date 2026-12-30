@@ -1,7 +1,30 @@
--- Proposed text of migrations/014_question_bank.sql for CON-1.
--- Design: docs/design/question-bank.md. Not applied by src/db.ts.
--- test/question-bank-design.test.ts applies it on pgvector after 001-013.
-CREATE EXTENSION IF NOT EXISTS vector;
+-- CON-1 question bank schema: questions and papers with immutable revisions
+-- in the eight review states, assets, import bookkeeping, review events and
+-- the published-only question_search with an HNSW cosine index.
+-- Design: docs/design/question-bank.md. Nothing reads or writes these tables
+-- yet; the import job and routes come with the CON-1 implementation.
+--
+-- The vector extension needs a pgvector server image. Moving an existing
+-- data directory from postgres:18-alpine (musl) to that image (glibc) changes
+-- how text sorts, which corrupts text indexes silently. Such a database has
+-- no recorded collation version while the server reports one, so refuse it
+-- here. docs/RUNBOOK.md "Moving the database to pgvector" restores a dump
+-- into a fresh volume instead.
+DO $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM pg_database
+  WHERE datname = current_database() AND datlocprovider = 'c'
+   AND datcollversion IS NULL
+   AND pg_database_collation_actual_version(oid) IS NOT NULL) THEN
+  RAISE EXCEPTION USING ERRCODE = '55000',
+   MESSAGE = 'database has no recorded collation version: it was created under another C library',
+   HINT = 'Restore a dump into a fresh pgvector volume, see docs/RUNBOOK.md "Moving the database to pgvector"';
+ END IF;
+END $$;
+
+-- The extension lives in public, so the type and operator class are
+-- qualified: tables may be created under any search_path.
+CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;
 
 CREATE TABLE content_sources (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -87,7 +110,7 @@ CREATE TABLE question_revisions (
  html_bytes integer NOT NULL CHECK (html_bytes > 0),
  math_spans smallint NOT NULL CHECK (math_spans BETWEEN 0 AND 128),
  has_assets boolean NOT NULL DEFAULT false,
- embedding vector(384),
+ embedding public.vector(384),
  embedding_model text,
  embedded_fields text[],
  embedding_truncated boolean,
@@ -233,9 +256,9 @@ CREATE TABLE question_search (
  has_assets boolean NOT NULL,
  html_bytes integer NOT NULL,
  math_spans smallint NOT NULL,
- embedding vector(384) NOT NULL,
+ embedding public.vector(384) NOT NULL,
  embedding_model text NOT NULL
 );
 CREATE INDEX question_search_filter ON question_search(subject, chapter, difficulty);
 CREATE INDEX question_search_embedding
- ON question_search USING hnsw (embedding vector_cosine_ops);
+ ON question_search USING hnsw (embedding public.vector_cosine_ops);

@@ -262,7 +262,10 @@ export function frontend(app: FastifyInstance, options: Options) {
 					id = session.id;
 					if (live.get(id) !== replace) live.get(id)?.();
 					live.set(id, replace);
-					watchExpiry();
+					// Armed after auth_ok below: a token close to expiry would
+					// otherwise warn before the client is told it is signed in.
+					clearTimeout(warning);
+					clearTimeout(expiry);
 					clearInterval(heartbeat);
 					clearTimeout(deadline);
 					waiting = false;
@@ -317,6 +320,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 						heartbeat_interval_ms: 20000,
 						voice_mode: session.voice_mode ?? false,
 					});
+					watchExpiry();
 					if (!resumed && requested !== undefined)
 						error("bad_request", undefined, "resume_unavailable");
 					const replayed = await replay(

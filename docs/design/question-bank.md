@@ -1,6 +1,6 @@
 # Question bank schema and import job (CON-1)
 
-Status: proposed, 29 December 2026. Nothing in this document is implemented.
+Status: schema in migration 020; taxonomy seed, import job and routes proposed.
 Backlog item: [CON-1](../IMPROVEMENTS.md#con-1-question-bank-schema-and-import-job).
 Parent design: [content-pipeline.md](content-pipeline.md), which defines the
 review states, roles and the wider pipeline. This document is the build
@@ -12,11 +12,10 @@ lists every difference with its reason.
 
 ## Summary
 
-- One additive migration, `014_question_bank.sql`, adds 15 tables. Its
-  proposed text is [question-bank.sql](question-bank.sql), and
-  `test/question-bank-design.test.ts` applies it to the platform's
-  `pgvector/pgvector:pg16` image after migrations 001 to 013 and checks its
-  constraints.
+- One additive migration, [020_question_bank.sql](../../migrations/020_question_bank.sql),
+  adds 15 tables. `test/question-bank-design.test.ts` applies migrations 001
+  to 020 to the platform's `pgvector/pgvector:pg16` image and checks the
+  constraints. The backend's own database runs `pgvector/pgvector:1.0.0-pg18-trixie`.
 - A question is a stable row in `questions` with immutable rows in
   `question_revisions`. The review state is a column on the revision, with the
   eight states of the parent design. Partial unique indexes allow one
@@ -52,10 +51,10 @@ and publishing anything from a source without a recorded rights basis.
 
 The current code and the neighbouring services set these constraints:
 
-- No question, paper or asset tables exist. The backend test database is
-  `postgres:18-alpine` without pgvector. The platform stack runs
-  `pgvector/pgvector:pg16`, which is a floating tag and does not pin a
-  pgvector version.
+- Migration 020 creates the tables, but no code reads or writes them. The
+  backend test and Compose databases moved from `postgres:18-alpine` to
+  `pgvector/pgvector:1.0.0-pg18-trixie` for it. The platform stack runs
+  `pgvector/pgvector:pg16`, a floating tag that does not pin pgvector.
 - The backend has no object store client. PDFs, audio and job results live
   in PostgreSQL. `deploy/backup.sh` already backs up PostgreSQL.
 - `finish` in `src/queue.ts` writes a `notification_outbox` row for every
@@ -97,13 +96,13 @@ The current code and the neighbouring services set these constraints:
 
 ## Schema
 
-[question-bank.sql](question-bank.sql) is the proposed text of
-`migrations/014_question_bank.sql`. Questions use `questions`,
-`question_revisions`, `question_hashes`, `question_editors`,
-`question_assets` and `question_revision_assets`. Papers use `papers`,
-`paper_revisions` and `paper_items`. Imports use `content_sources`,
-`content_imports` and `content_import_bundles`. `taxonomy_chapters`,
-`review_events` and the published-only `question_search` are shared.
+[020_question_bank.sql](../../migrations/020_question_bank.sql) creates the
+schema. Questions use `questions`, `question_revisions`, `question_hashes`,
+`question_editors`, `question_assets` and `question_revision_assets`. Papers
+use `papers`, `paper_revisions` and `paper_items`. Imports use
+`content_sources`, `content_imports` and `content_import_bundles`.
+`taxonomy_chapters`, `review_events` and the published-only
+`question_search` are shared.
 
 States, kinds and enums are `text` with a CHECK, the same pattern as
 `analytics_events.name`. Staff columns are `ON DELETE SET NULL` so that
@@ -128,12 +127,14 @@ content foreign keys have no cascade.
   because of `NULLS NOT DISTINCT`.
 - The `review_events` table is append-only: the application role gets no
   UPDATE or DELETE grant on it, as the parent design says.
+- `vector` lives in `public`. The migration refuses a database with no
+  recorded collation version (an alpine data directory under glibc).
 
 ### Taxonomy seed
 
 `contracts/content/taxonomy.v1.json` lists the chapters per subject, with
 slug, title, group and aliases, taken from the NTA syllabus in the JEE Main
-bulletin. The migration inserts the same rows with `taxonomy_version = 1`.
+bulletin. A later migration inserts the same rows with `taxonomy_version = 1`.
 A unit test checks that the JSON and the SQL rows match. Aliases resolve the
 existing worksheet `topic` field: "ray optics" maps to `physics/ray_optics`.
 A new version is a later migration and a new manifest value.
@@ -558,13 +559,13 @@ The CON-1 implementation is done when these exist and pass:
 - **Contract.** The example bundles in this document validate against the
   committed JSON Schemas. The new operations are in `openapi.json` and the
   route inventory, and oasdiff reports no breaking change.
-- **Integration on pgvector.** The test database moves to a pinned pgvector
-  image. One invalid line fails the bundle with line numbers and no content.
-  The same bundle under two keys gives all duplicates. A model mismatch
-  returns 400 with no job. A worker killed during staging leaves no rows. A
-  key revision changes only key fields. Two concurrent imports of
-  overlapping bundles stage each question once. Filtered search fills its
-  limit. `finish` of an import writes no outbox row.
+- **Integration on pgvector.** One invalid line fails the bundle with line
+  numbers and no content. The same bundle under two keys gives all
+  duplicates. A model mismatch returns 400 with no job. A worker killed
+  during staging leaves no rows. A key revision changes only key fields. Two
+  concurrent imports of overlapping bundles stage each question once.
+  Filtered search fills its limit. `finish` of an import writes no outbox
+  row.
 - **Benchmark.** The HNSW index on a representative bank size, recorded in
   `docs/hardening.md`, as [plan.md](../plan.md#risks-and-release-controls)
   requires.
