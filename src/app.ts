@@ -20,7 +20,7 @@ import Fastify from "fastify";
 import type { Tracer } from "@opentelemetry/api";
 import { tracing } from "./tracing.js";
 import swagger from "@fastify/swagger";
-import { errors } from "./errors.js";
+import { errorCatalogue, errors } from "./errors.js";
 import { gateway, type Options } from "./tutor/transport.js";
 declare module "fastify" {
 	interface FastifyRequest {
@@ -94,6 +94,7 @@ export function buildApp({
 	app.register(swagger, {
 		openapi: {
 			openapi: "3.1.0",
+			...{ "x-error-codes": errorCatalogue },
 			components: {
 				headers: quotaComponents(),
 				securitySchemes: {

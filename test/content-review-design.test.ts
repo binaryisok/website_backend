@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { auditEvents } from "../src/audit.js";
+import { errorCatalogue } from "../src/errors.js";
 
 const path = new URL("../docs/design/content-review.md", import.meta.url);
 const doc = readFileSync(path, "utf8");
@@ -298,13 +299,15 @@ test("the worked example re-totals from per-question marks", () => {
 });
 
 test("every error named after a status is in the closed enum", () => {
-	const closed = read("../src/errors.ts");
-	const named = new Set(
-		[...doc.matchAll(/\b[45]\d\d\s+`([A-Z_]+)`/g)].map((m) => m[1]),
-	);
-	assert.ok(named.has("CONFLICT"));
-	for (const c of named)
-		assert.ok(closed.includes(`"${c}"`), `${c} is not in the error enum`);
+	const catalogue: Record<string, { statuses: readonly number[] }> =
+		errorCatalogue;
+	const named = [...doc.matchAll(/\b([45]\d\d)\s+`([A-Z_]+)`/g)];
+	assert.ok(named.some((m) => m[2] === "CONFLICT"));
+	for (const [, status, c] of named)
+		assert.ok(
+			catalogue[c]?.statuses.includes(Number(status)),
+			`${status} ${c} is not in the error catalogue`,
+		);
 });
 
 test("every external link is https and listed under sources", () => {

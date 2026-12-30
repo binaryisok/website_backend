@@ -3,6 +3,7 @@ import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
+import { errorCatalogue } from "../src/errors.js";
 import {
 	anchors,
 	block,
@@ -370,20 +371,20 @@ test("the sync route and segment route keep the platform rules", () => {
 	assert.match(api, /no `Content-Encoding`/);
 	assert.match(api, /416/);
 	// Every error the design names after a status is in the closed enum.
-	const closed = readFileSync(
-		new URL("../src/errors.ts", import.meta.url),
-		"utf8",
-	);
-	const named = new Set(
-		[...doc.matchAll(/\b[45]\d\d\s+`([A-Z_]+)`/g)].map((m) => m[1]),
-	);
+	const catalogue: Record<string, { statuses: readonly number[] }> =
+		errorCatalogue;
+	const pairs = [...doc.matchAll(/\b([45]\d\d)\s+`([A-Z_]+)`/g)];
+	const named = new Set(pairs.map((m) => m[2]));
 	assert.deepEqual([...named].sort(), [
 		"BAD_REQUEST",
 		"NOT_FOUND",
 		"PAYLOAD_TOO_LARGE",
 	]);
-	for (const c of named)
-		assert.ok(closed.includes(`"${c}"`), `${c} is not in the error enum`);
+	for (const [, status, c] of pairs)
+		assert.ok(
+			catalogue[c]?.statuses.includes(Number(status)),
+			`${status} ${c} is not in the error catalogue`,
+		);
 	assert.match(
 		block("##", "Retention, export and deletion"),
 		/`pack_attempts` is personal data/,
