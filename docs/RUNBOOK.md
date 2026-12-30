@@ -460,9 +460,13 @@ The only admin writes are the job actions: GET /v1/admin/jobs/{id} inspects
 one job, POST /v1/admin/jobs/{id}/retry requeues a failed job under the same
 ID and POST /v1/admin/jobs/{id}/cancel stops a queued or running job (it
 ends as `failed` with `failure_reason` `cancelled` and frees the owner's job
-slot). To stop a runaway job, cancel it; to rerun a dead-lettered job once
-its upstream is healthy, retry it. Both are safe to repeat. Each attempt,
-including 401, 403, 404 and 409, writes one audit line.
+slot). POST /v1/admin/accounts/{id}/jobs/cancel cancels every queued or
+running job of one account the same way, for example an abusive or
+compromised account flooding the queue, and returns the jobs it cancelled.
+To stop a runaway job, cancel it; to rerun a dead-lettered job once
+its upstream is healthy, retry it. All three are safe to repeat. Each attempt,
+including 401, 403, 404 and 409, writes one audit line; the bulk cancel
+writes one line per cancelled job, or one line when it cancelled none.
 
 ## Audit log
 

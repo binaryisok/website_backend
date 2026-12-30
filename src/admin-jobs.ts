@@ -2,10 +2,14 @@ import { Type as T } from "@sinclair/typebox";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { job, jobColumns } from "./admin.js";
-import { auditAdminJobAction, auditAdminRead } from "./audit.js";
+import {
+	auditAdminAccountJobsCancel,
+	auditAdminJobAction,
+	auditAdminRead,
+} from "./audit.js";
 import { requireAdmin } from "./auth.js";
 import { fault } from "./errors.js";
-import { cancel, requeue } from "./queue.js";
+import { cancel, cancelAccount, requeue } from "./queue.js";
 
 // Admin job operations (ADM-2): inspect one job, requeue a failed job under
 // the same ID, and cancel a queued or running job. Each route checks the role
@@ -124,5 +128,42 @@ export function adminJobRoutes(app: FastifyInstance, pool: Pool) {
 			(row) => row.status === "failed" && row.failure_reason === "cancelled",
 			"Only a queued or running job can be cancelled",
 		),
+	);
+
+	app.post<Params>(
+		"/v1/admin/accounts/:id/jobs/cancel",
+		{
+			onResponse: auditAdminAccountJobsCancel(pool),
+			schema: {
+				operationId: "cancelAdminAccountJobs",
+				tags,
+				security,
+				params,
+				description:
+					"Admin only. Cancels every queued or running job of one account, as cancelAdminJob does for one job, and returns the jobs this request cancelled, newest first. Finished jobs are left as they are, so a repeat returns an empty list. New jobs are not admitted for the account while the cancel runs. Writes one admin.job_cancelled audit entry per cancelled job, or a single entry when none was cancelled.",
+				response: {
+					200: T.Object({
+						account_id: params.properties.id,
+						items: T.Array(job),
+					}),
+					...errors(400, 401, 403, 404),
+				},
+			},
+		},
+		async (req, reply) => {
+			await requireAdmin(req);
+			const account = req.params.id;
+			const ended = await cancelAccount(pool, account);
+			if (!ended) throw fault(404, "NOT_FOUND", "Account not found");
+			req.auditTarget = account;
+			req.auditJobs = ended;
+			const { rows } = await pool.query(
+				`SELECT ${jobColumns} FROM jobs j LEFT JOIN job_queue q ON q.job_id=j.id
+ WHERE j.id=ANY($1::uuid[]) ORDER BY j.created_at DESC,j.id DESC`,
+				[ended.map((row) => row.id)],
+			);
+			reply.header("Cache-Control", "private, no-store");
+			return { account_id: account, items: rows };
+		},
 	);
 }

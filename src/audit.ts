@@ -103,8 +103,13 @@ declare module "fastify" {
 		// Set by routes whose id path parameter is not an account.
 		auditTarget?: string | null;
 		auditJob?: AuditJob;
+		// Jobs a bulk cancel ended, set by cancelAdminAccountJobs.
+		auditJobs?: CancelledJob[];
 	}
 }
+
+// One job a bulk cancel ended.
+export type CancelledJob = Omit<AuditJob, "changed"> & { id: string };
 
 // What an admin job action found and did, set by the route handler.
 export type AuditJob = {
@@ -190,4 +195,42 @@ export const auditAdminJobAction =
 				failures: job?.failures ?? null,
 			},
 		});
+	};
+
+// Route-level onResponse hook for the per-account bulk cancel. Each cancelled
+// job writes its own admin.job_cancelled line, the same details as a single
+// cancel. A request that cancelled nothing (200 with no jobs, or 400, 401,
+// 403 and 404) writes one line with a null job_id, so every attempt is kept.
+export const auditAdminAccountJobsCancel =
+	(pool: Pool) => async (request: FastifyRequest, reply: FastifyReply) => {
+		const jobs = reply.statusCode < 400 ? (request.auditJobs ?? []) : [];
+		const entry = (
+			outcome: AuditEvent["outcome"],
+			target: string | null,
+			job?: CancelledJob,
+		): AuditEvent => ({
+			event: "admin.job_cancelled",
+			outcome,
+			request_id: request.id,
+			actor_type: "account",
+			actor_id: request.accountId,
+			target_account_id: target,
+			method: request.method,
+			route: request.routeOptions.url ?? null,
+			details: {
+				operation: request.routeOptions.schema?.operationId ?? null,
+				status: reply.statusCode,
+				job_id: asUuid(job?.id),
+				kind: job?.kind ?? null,
+				previous_status: job?.previous_status ?? null,
+				previous_failure_reason: job?.previous_failure_reason ?? null,
+				failures: job?.failures ?? null,
+			},
+		});
+		for (const job of jobs)
+			await audit(pool, entry("succeeded", job.account_id, job));
+		if (jobs.length) return;
+		let outcome = outcomeOf(reply.statusCode);
+		if (outcome === "succeeded") outcome = "unchanged";
+		await audit(pool, entry(outcome, request.auditTarget ?? null));
 	};

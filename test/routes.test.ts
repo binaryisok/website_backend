@@ -227,11 +227,16 @@ test("Supertest covers the released operation inventory and owner boundaries", a
 		await run(method, path, 401, { id: peerId });
 		await run(method, path, 403, { token, id: peerId });
 	}
+	// Per-account bulk cancel: the ID names an account, so 200 for an admin.
+	const accountCancel = "/v1/admin/accounts/{id}/jobs/cancel";
+	await run("post", accountCancel, 401, { id: peerId });
+	await run("post", accountCancel, 403, { token, id: peerId });
 	await pool.query("UPDATE accounts SET role='admin' WHERE id=$1", [peerId]);
 	for (const path of admin)
 		await run("get", path, 200, { token: other, id: peerId });
 	for (const [method, path] of jobOperations)
 		await run(method, path, 404, { token: other, id: peerId });
+	await run("post", accountCancel, 200, { token: other, id: peerId });
 	await pool.query("UPDATE accounts SET role='student' WHERE id=$1", [peerId]);
 	await run("get", "/v1/account/export", 401);
 	await run("delete", "/v1/account", 401);

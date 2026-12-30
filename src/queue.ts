@@ -328,14 +328,11 @@ export async function requeue(
 // Cancel a queued or running job: its queue row and any lease go, and it ends
 // as failed with failure_reason cancelled, which frees the admission slot. A
 // worker still holding the lease can no longer fail, finish or checkpoint it.
-export async function cancel(
-	pool: Pool,
-	id: string,
-): Promise<Operated | undefined> {
-	const result = await pool.query<Operated>(
-		`WITH removed AS (
+// One statement for both cancels. The queue rows are taken before the job
+// rows, the same order as claim and finish.
+const cancelled = (match: string) => `WITH removed AS (
             DELETE FROM job_queue USING jobs
-            WHERE job_queue.job_id=$1 AND jobs.id=job_queue.job_id AND jobs.status IN ('queued','running')
+            WHERE ${match} AND jobs.id=job_queue.job_id AND jobs.status IN ('queued','running')
             RETURNING job_queue.job_id,job_queue.failures,jobs.status AS previous_status
         ), updated AS (
             UPDATE jobs SET status='failed',result=NULL,failures=removed.failures,failure_reason='cancelled'
@@ -343,8 +340,35 @@ export async function cancel(
             RETURNING jobs.id,jobs.account_id,jobs.request->>'kind' AS kind,
                 removed.previous_status,NULL::text AS previous_failure_reason,removed.failures
         ), ${settled("'failed'::text")}
-        SELECT * FROM updated`,
-		[id],
-	);
+        SELECT * FROM updated`;
+
+export async function cancel(
+	pool: Pool,
+	id: string,
+): Promise<Operated | undefined> {
+	const result = await pool.query<Operated>(cancelled("job_queue.job_id=$1"), [
+		id,
+	]);
 	return result.rows[0];
+}
+
+// Cancel every queued or running job of one account in one statement, as
+// cancel does for one job. The account row is locked first, as enqueue does,
+// so no job is admitted while the cancel runs. Returns undefined when the
+// account does not exist, otherwise the cancelled jobs (possibly none).
+export async function cancelAccount(
+	pool: Pool,
+	account: string,
+): Promise<Operated[] | undefined> {
+	return transaction(pool, async (db) => {
+		const owner = await db.query(
+			"SELECT 1 FROM accounts WHERE id=$1 FOR NO KEY UPDATE",
+			[account],
+		);
+		if (!owner.rowCount) return undefined;
+		const result = await db.query<Operated>(cancelled("jobs.account_id=$1"), [
+			account,
+		]);
+		return result.rows;
+	});
 }

@@ -29,8 +29,13 @@ function validator(path: string, status: number) {
 	return check;
 }
 
-// The only admin writes are the ADM-2 job actions (test/admin-jobs.test.ts).
-const actions = ["/v1/admin/jobs/{id}/cancel", "/v1/admin/jobs/{id}/retry"];
+// The only admin writes are the ADM-2 job actions (test/admin-jobs.test.ts)
+// and the per-account bulk cancel (test/admin-account-jobs.test.ts).
+const actions = [
+	"/v1/admin/jobs/{id}/cancel",
+	"/v1/admin/jobs/{id}/retry",
+	"/v1/admin/accounts/{id}/jobs/cancel",
+];
 
 test("admin reads are published as GETs under the admin tag", () => {
 	const published = Object.keys(spec.paths).filter((path) =>
