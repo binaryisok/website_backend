@@ -7,6 +7,7 @@ import { traceContext } from "../trace-context.js";
 import type { Options } from "./session.js";
 import { parse, type Turn } from "./protocol.js";
 import { reserve } from "./persistence.js";
+import { quotaReason, readQuota } from "../quota.js";
 import { findSession, createSession, setVoice } from "./v2-store.js";
 import { AudioBuffer, validate, type Input } from "./v2-input.js";
 import { streamTurn } from "./v2-turn.js";
@@ -90,6 +91,9 @@ export function frontend(app: FastifyInstance, options: Options) {
 				bytes = new AudioBuffer();
 			let chain = Promise.resolve();
 			let detach = () => {};
+			// The account whose access token was last accepted on this socket.
+			let owner = "",
+				closing = false;
 			let interval = Date.now(),
 				commands = 0,
 				chunks = 0;
@@ -111,6 +115,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 				in_reply_to?: string,
 				reason = ws_code ?? code,
 			) {
+				if (closing) return;
 				send({
 					type: "error",
 					fatal: !!status,
@@ -120,9 +125,20 @@ export function frontend(app: FastifyInstance, options: Options) {
 				});
 				if (status) end(status, reason);
 			}
-			function end(status: number, reason: string) {
-				ws.close(status, reason);
-				setTimeout(() => ws.terminate(), 500).unref();
+			// Once the token is accepted, the close reason carries the plan quota,
+			// except on 4401, matching the X-Quota headers that 401 responses omit.
+			function end(status: number, cause: string) {
+				if (closing) return;
+				closing = true;
+				const close = (reason: string) => {
+					ws.close(status, reason);
+					setTimeout(() => ws.terminate(), 500).unref();
+				};
+				if (!owner || status === 4401 || ws.readyState !== WebSocket.OPEN)
+					return close(cause);
+				void readQuota(pool, owner, limits).then((quota) =>
+					close(quotaReason(cause, quota)),
+				);
 			}
 			const replace = () => error("conflict", 4409, "replaced");
 			const authTimer = setTimeout(
@@ -232,6 +248,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 					frame.type === "auth" ? frame.token : token,
 				).catch(() => null);
 				if (!account) return error("unauthenticated", 4401, "auth_required");
+				owner = account.id;
 				if (frame.type === "auth") {
 					if (token && frame.session_id !== id)
 						return error("bad_request", 4400, "malformed_frame");
@@ -420,6 +437,7 @@ export function frontend(app: FastifyInstance, options: Options) {
 				}
 			}
 			ws.on("message", (data, binary) => {
+				if (closing) return;
 				if (binary) return error("bad_request", 4400, "malformed_frame");
 				if (++queued > 64) return error("rate_limited", 4429);
 				const raw = data.toString();

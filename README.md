@@ -131,6 +131,8 @@ token and the same session_id to continue. Otherwise the socket closes with
 or account deletion closes it with 4401 after an `unauthenticated` error.
 The WebSocket close reason names the cause: `token_expired`,
 `session_revoked`, `idle_timeout`, or the error frame's ws_code or code.
+After the access token is accepted, a close other than 4401 appends the
+plan quota to the cause, as described in [Quota headers](#quota-headers).
 
 The signed orchestration socket at `/internal/v2/tutor` receives the assembled
 voice turn. Its transcript, text and 24 kHz PCM output become transcript,
@@ -341,6 +343,30 @@ request's own admitted turn. They are advisory: if the read fails, the
 response is sent without them. openapi.json defines them under
 `components.headers`. Minute model budgets stay in GET `/v1/usage`, because
 they come from llm_orchestration and are not read on every request.
+
+The frontend tutor WebSocket (`/v1/tutor/ws`) cannot send headers on close,
+so a server close carries the same four values in its close reason, after
+the cause, as RFC 9651 parameters:
+
+```
+idle_timeout;plan=free;limit=20;remaining=3;reset=1767225600
+```
+
+| Parameter | Header |
+| --- | --- |
+| `plan` | `X-Quota-Plan` |
+| `limit` | `X-Quota-Tutor-Turns-Limit` |
+| `remaining` | `X-Quota-Tutor-Turns-Remaining` |
+| `reset` | `X-Quota-Tutor-Turns-Reset` |
+
+Read the cause as the text before the first `;`. The parameters follow the
+HTTP rules: they are sent once an auth frame's token has been accepted on
+the socket, including 4404, 4409, 4429 and 1000 `idle_timeout` closes, but
+not on 4401 closes or closes before auth. The values are read when the
+socket closes. The reason stays within the 123-byte close reason limit, and
+if the read fails (1 s timeout) or the reason would not fit, it is the bare
+cause. The 1012 shutdown close and the original `/v1/tutor` socket send no
+reason.
 
 #### Usage ledger export
 

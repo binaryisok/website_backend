@@ -82,6 +82,60 @@ export function documentQuota<T>(openapi: T): T {
 	return openapi;
 }
 
+export type Quota = {
+	plan: "free" | "pro";
+	limit: number;
+	remaining: number;
+	reset: string;
+};
+
+// The account's plan, daily tutor turn limit, turns left today and the next
+// midnight UTC from the database clock; undefined when the read fails.
+export async function readQuota(
+	pool: Pick<Pool, "query">,
+	account: string,
+	limits: Limits = dailyLimits,
+): Promise<Quota | undefined> {
+	try {
+		const query = {
+			text: `SELECT a.plan,coalesce(u.turns,0) AS turns,
+extract(epoch FROM (((now() AT TIME ZONE 'UTC')::date+1)::timestamp AT TIME ZONE 'UTC'))::bigint AS reset
+FROM accounts a LEFT JOIN tutor_usage u ON u.account_id=a.id AND u.day=(now() AT TIME ZONE 'UTC')::date
+WHERE a.id=$1`,
+			values: [account],
+			query_timeout: 1000,
+		};
+		const {
+			rows: [row],
+		} = await pool.query<{
+			plan: "free" | "pro";
+			turns: number;
+			reset: string;
+		}>(query);
+		if (!row) return undefined;
+		const limit = row.plan === "pro" ? limits.pro : limits.free;
+		return {
+			plan: row.plan,
+			limit,
+			remaining: Math.max(0, limit - row.turns),
+			reset: row.reset,
+		};
+	} catch {
+		return undefined;
+	}
+}
+
+// A WebSocket close reason is at most 123 bytes of UTF-8 (RFC 6455 5.5.1).
+export const maxCloseReason = 123;
+
+// The tutor socket close reason: the cause, then the X-Quota header values as
+// RFC 9651 parameters, e.g. idle_timeout;plan=free;limit=20;remaining=3;reset=1767225600.
+export function quotaReason(cause: string, quota: Quota | undefined) {
+	if (!quota) return cause;
+	const reason = `${cause};plan=${quota.plan};limit=${quota.limit};remaining=${quota.remaining};reset=${quota.reset}`;
+	return Buffer.byteLength(reason) <= maxCloseReason ? reason : cause;
+}
+
 export function quota(
 	app: FastifyInstance,
 	pool: Pool,
@@ -90,34 +144,13 @@ export function quota(
 	app.addHook("onSend", async (req, reply, payload) => {
 		if (!req.accountId || !bearer(req.routeOptions.schema?.security))
 			return payload;
-		try {
-			const query = {
-				text: `SELECT a.plan,coalesce(u.turns,0) AS turns,
-extract(epoch FROM (((now() AT TIME ZONE 'UTC')::date+1)::timestamp AT TIME ZONE 'UTC'))::bigint AS reset
-FROM accounts a LEFT JOIN tutor_usage u ON u.account_id=a.id AND u.day=(now() AT TIME ZONE 'UTC')::date
-WHERE a.id=$1`,
-				values: [req.accountId],
-				query_timeout: 1000,
-			};
-			const {
-				rows: [row],
-			} = await pool.query<{
-				plan: "free" | "pro";
-				turns: number;
-				reset: string;
-			}>(query);
-			if (!row) return payload;
-			const limit = row.plan === "pro" ? limits.pro : limits.free;
-			reply.header("X-Quota-Plan", row.plan);
-			reply.header("X-Quota-Tutor-Turns-Limit", String(limit));
-			reply.header(
-				"X-Quota-Tutor-Turns-Remaining",
-				String(Math.max(0, limit - row.turns)),
-			);
-			reply.header("X-Quota-Tutor-Turns-Reset", row.reset);
-		} catch {
-			// Quota headers are advisory; never fail the response over them.
-		}
+		// Quota headers are advisory; never fail the response over them.
+		const quota = await readQuota(pool, req.accountId, limits);
+		if (!quota) return payload;
+		reply.header("X-Quota-Plan", quota.plan);
+		reply.header("X-Quota-Tutor-Turns-Limit", String(quota.limit));
+		reply.header("X-Quota-Tutor-Turns-Remaining", String(quota.remaining));
+		reply.header("X-Quota-Tutor-Turns-Reset", quota.reset);
 		return payload;
 	});
 }

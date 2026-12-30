@@ -142,9 +142,10 @@ test("v2 socket liveness: ping and pong, idle timeout and expired sessions", {
 			frames.push(frame);
 			waiting.shift()?.();
 		});
+		// Quota parameters after the cause are covered by tutor-close-quota.test.ts.
 		const closed = once(ws, "close").then(([code, reason]) => ({
 			code: code as number,
-			reason: String(reason),
+			reason: String(reason).split(";")[0],
 		}));
 		return {
 			ws,

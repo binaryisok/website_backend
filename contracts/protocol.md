@@ -340,6 +340,13 @@ server closes the socket right after the frame, with the close code below.
 | 4500 | Internal error | reconnect with backoff |
 | 4503 | Service unavailable / overloaded | reconnect with backoff |
 
+Close reason: the `ws_code` (or the cause, such as `idle_timeout`). Once the
+access token has been accepted, every close except 4401 adds the plan quota as
+RFC 9651 parameters, `<cause>;plan=<free|pro>;limit=<n>;remaining=<n>;reset=<unix s>`,
+with the values of the `X-Quota-*` REST headers (`remaining` never below 0,
+`reset` the next midnight UTC). Clients read the cause up to the first `;`. A
+reason that would exceed 123 bytes, or a failed quota read, sends the cause only.
+
 Non-fatal errors leave the socket open:
 
 * An unknown `type` from the client: `ws_code:"unknown_type"`, ignored.
